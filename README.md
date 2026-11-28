@@ -27,8 +27,10 @@ Goals, in order:
 
 ### Status
 
-Early and lightly tested. The system builds, and it targets Foundry v14 only (minimum and verified 14). It has not yet
-been played through end to end. Back up your worlds before installing it.
+Early. It targets Foundry v14 only (minimum and verified 14, tested on 14.370). An automated smoke suite, run locally
+before releases, checks sheets, content import, structure and overheat, chat visibility, combat and attack areas (see
+[Smoke tests](#smoke-tests)). It has not yet been played through end to end in a real campaign, so back up your worlds
+before installing it.
 
 Known gaps:
 
@@ -44,9 +46,24 @@ In Foundry's **Install System** dialog, paste this manifest URL:
 https://github.com/Maselkov/foundryvtt-lancer/releases/latest/download/system.json
 ```
 
-The system id is still `lancer`, so existing worlds and Lancer modules keep working. Updates come from this fork's
+The system id is still `lancer`, so existing worlds keep working, and so do the modules listed under
+[Modules](#modules). Updates come from this fork's
 releases, not from Foundry's package listing. To go back to upstream, uninstall this fork and install Lancer from the
 Foundry system browser on a v13 server.
+
+### Modules
+
+Lancer modules made for v13 may not work on v14. These are tested on Foundry 14.370 with this fork by the smoke suite:
+
+| Module                                                                             | Version | Install from                                                                                       | Notes                                                                                                                                                        |
+| ---------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Lancer Alternative Sheets](https://github.com/annoyedb/lancer-alternative-sheets) | 1.5.7   | Upstream, unchanged                                                                                | Works as is. Foundry shows a compatibility warning because it is marked verified for v13 only.                                                               |
+| [Lancer Weapon FX](https://github.com/Maselkov/lancer-weapon-fx)                   | 2.4.0   | [This v14 fork](https://github.com/Maselkov/lancer-weapon-fx/releases/latest/download/module.json) | Fixes a crash when the acting token is not on the map, the broken _Import Custom Effects_ dialog, and v14 deprecations. Needs Sequencer, socketlib and JB2A. |
+| [Sequencer](https://github.com/fantasycalendar/FoundryVTT-Sequencer)               | 4.3.1   | Upstream                                                                                           | Verified for v14 by its author.                                                                                                                              |
+| [socketlib](https://github.com/farling42/foundryvtt-socketlib)                     | 1.1.4   | Upstream                                                                                           | Verified for v14 by its author.                                                                                                                              |
+
+Weapon FX's effects were tested without the JB2A asset pack, so the tests confirm the effects trigger, not how they
+look.
 
 ### Where the v14 work comes from
 
@@ -93,6 +110,21 @@ For this fork, see [Installing](#installing) above. The upstream system (Foundry
 Lancer in the Foundry system browser.
 
 ## Developer Resources
+
+### Smoke tests
+
+`npm run smoke` builds the system, starts a throwaway Foundry server in Docker (reachable only from this machine),
+creates a fresh world, installs the modules from `tests/smoke/modules.json`, and runs a Playwright suite against it
+with your system Chromium. It needs `tests/smoke/.env` with your foundryvtt.com `FOUNDRY_USERNAME` and
+`FOUNDRY_PASSWORD` (gitignored), and on the very first run you accept Foundry's license once in the browser.
+
+- `npm run smoke -- --keep` leaves Foundry running at http://127.0.0.1:30100 afterwards
+- `SMOKE_FOUNDRY_VERSION=14.369 npm run smoke` tests another Foundry build
+- `SMOKE_MODULES=none npm run smoke` runs without modules; `SMOKE_MODULE_PATHS=id=/path/to/build` tests a local module
+  build
+
+Failures save a screenshot and trace under `tests/smoke/results/`, and Foundry deprecation warnings are collected in
+`tests/smoke/results/deprecations.txt`.
 
 [Setting up a development environment](https://github.com/Eranziel/foundryvtt-lancer/wiki/Development-Setup)
 
