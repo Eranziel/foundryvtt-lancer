@@ -62,6 +62,52 @@ for (const dir of ["Data/systems/lancer", "Data/worlds", "Data/modules"]) {
   fs.mkdirSync(path.join(DATA, dir), { recursive: true });
 }
 
+// Install the modules listed in modules.json: from a local folder when SMOKE_MODULE_PATHS names one,
+// otherwise the release the manifest points at (cached in data/ until the version changes)
+const moduleList = JSON.parse(fs.readFileSync(path.join(HERE, "modules.json"), "utf8")).modules;
+const localPaths = Object.fromEntries(
+  (process.env.SMOKE_MODULE_PATHS ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map(entry => entry.split("=").map(s => s.trim()))
+);
+const wanted = (process.env.SMOKE_MODULES ?? "all").trim();
+const enabled = wanted === "none" ? [] : wanted === "all" ? Object.keys(moduleList) : wanted.split(",");
+for (const id of enabled) {
+  const dest = path.join(DATA, "Data/modules", id);
+  if (localPaths[id]) {
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.cpSync(path.resolve(localPaths[id]), dest, { recursive: true, dereference: true });
+    fs.writeFileSync(path.join(dest, ".smoke-source"), `local:${path.resolve(localPaths[id])}`);
+    console.log(`Module ${id}: copied from ${localPaths[id]}`);
+    continue;
+  }
+  const spec = moduleList[id];
+  if (!spec) throw new Error(`Unknown module ${id}: add it to tests/smoke/modules.json`);
+  const manifest = await (await fetch(spec.manifest)).json();
+  const sourceFile = path.join(dest, ".smoke-source");
+  const source = fs.existsSync(sourceFile) ? fs.readFileSync(sourceFile, "utf8") : null;
+  if (source === manifest.download) {
+    console.log(`Module ${id}: ${manifest.version} (cached)`);
+    continue;
+  }
+  const zip = path.join(DATA, "container_cache", `${id}-${manifest.version}.zip`);
+  fs.mkdirSync(path.dirname(zip), { recursive: true });
+  fs.writeFileSync(zip, Buffer.from(await (await fetch(manifest.download)).arrayBuffer()));
+  fs.rmSync(dest, { recursive: true, force: true });
+  fs.mkdirSync(dest, { recursive: true });
+  run("unzip", ["-q", "-o", zip, "-d", dest]);
+  // Some zips wrap everything in a top-level folder
+  const entries = fs.readdirSync(dest);
+  if (!entries.includes("module.json") && entries.length === 1) {
+    const inner = path.join(dest, entries[0]);
+    for (const f of fs.readdirSync(inner)) fs.renameSync(path.join(inner, f), path.join(dest, f));
+    fs.rmdirSync(inner);
+  }
+  fs.writeFileSync(path.join(dest, ".smoke-source"), manifest.download);
+  console.log(`Module ${id}: installed ${manifest.version}`);
+}
+
 // Start from a clean world every run
 compose("down", "--remove-orphans");
 fs.rmSync(path.join(DATA, "Data/worlds/lancer-smoke"), { recursive: true, force: true });
@@ -79,7 +125,7 @@ try {
   }
   status = run("npx", ["playwright", "test", "-c", path.join(HERE, "playwright.config.ts"), ...playwrightArgs], {
     allowFail: true,
-    env: { ...process.env, SMOKE_BASE_URL: BASE },
+    env: { ...process.env, SMOKE_BASE_URL: BASE, SMOKE_ENABLED_MODULES: enabled.join(",") },
   });
 } finally {
   if (keep)

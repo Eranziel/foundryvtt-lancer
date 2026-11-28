@@ -1,0 +1,17 @@
+{
+  "$comment": "Modules installed into the smoke world and enabled for every run. Each is downloaded from its manifest into tests/smoke/data, or copied from a local folder named in SMOKE_MODULE_PATHS (id=/path/to/module,...). Set SMOKE_MODULES=none to run without modules, or a comma-separated list of ids to enable only those.",
+  "modules": {
+    "socketlib": {
+      "manifest": "https://github.com/farling42/foundryvtt-socketlib/releases/latest/download/module.json"
+    },
+    "sequencer": {
+      "manifest": "https://github.com/fantasycalendar/FoundryVTT-Sequencer/releases/latest/download/module.json"
+    },
+    "lancer-alternative-sheets": {
+      "manifest": "https://github.com/annoyedb/lancer-alternative-sheets/releases/latest/download/module.json"
+    },
+    "lancer-weapon-fx": {
+      "manifest": "https://github.com/Z3nner/lancer-weapon-fx/releases/latest/download/module.json"
+    }
+  }
+}

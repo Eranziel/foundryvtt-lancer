@@ -96,7 +96,7 @@ test.describe
         },
         { id, kind, setup }
       );
-      await gm.locator('button[data-button="submit"]').last().click();
+      await gm.locator('button[data-button="submit"]:visible').last().click();
       return gm.evaluate(async id => {
         const g = globalThis as any;
         const ok = await g.__smokeFlow;

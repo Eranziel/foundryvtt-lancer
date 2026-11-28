@@ -33,6 +33,30 @@ export default async function globalSetup(config: FullConfig) {
     }, WORLD_ID);
     if ("error" in result) throw new Error(result.error);
     console.log(`Smoke world launched with ${result.system} (availability ${result.availability})`);
+
+    // Enable the requested modules. They load on the next page load, which the tests' own login does.
+    const modules = (process.env.SMOKE_ENABLED_MODULES ?? "").split(",").filter(Boolean);
+    if (modules.length) {
+      await page.goto(`${baseURL}/join`);
+      await page.selectOption('select[name="userId"]', { label: "Gamemaster" });
+      await Promise.all([page.waitForURL(/\/game/), page.click('button[name="join"]')]);
+      await page.waitForFunction(() => (globalThis as any).game?.ready === true, null, { timeout: 60_000 });
+      const status = await page.evaluate(async ids => {
+        const g = (globalThis as any).game;
+        const config = { ...g.settings.get("core", "moduleConfiguration") };
+        const missing = ids.filter((id: string) => !g.modules.has(id));
+        for (const id of ids) if (g.modules.has(id)) config[id] = true;
+        await g.settings.set("core", "moduleConfiguration", config);
+        return {
+          missing,
+          versions: ids
+            .filter((id: string) => g.modules.has(id))
+            .map((id: string) => `${id}@${g.modules.get(id).version}`),
+        };
+      }, modules);
+      if (status.missing.length) throw new Error(`Modules not installed: ${status.missing.join(", ")}`);
+      console.log(`Enabled modules: ${status.versions.join(", ")}`);
+    }
   } finally {
     await browser.close();
   }

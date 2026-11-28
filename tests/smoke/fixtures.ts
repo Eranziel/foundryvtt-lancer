@@ -11,6 +11,8 @@ export interface ConsoleLog {
 
 // Messages that are noise rather than Lancer problems
 const IGNORED = [
+  // Reported with its URL by the response listener instead
+  /^Failed to load resource/,
   /favicon/i,
   /Failed to load resource.*\/(icons|ui)\//i,
   /AudioContext was not allowed to start/i,
@@ -97,12 +99,19 @@ export const test = base.extend<{ log: ConsoleLog & { allow(pattern: RegExp): vo
       else if (m.type() === "error") log.errors.push(text);
       else if (m.type() === "warning") log.warnings.push(text);
     };
-    const onPageError = (e: Error) => log.errors.push(`Uncaught: ${e.message}`);
+    const onPageError = (e: Error) =>
+      log.errors.push(`Uncaught: ${e.message}\n${(e.stack ?? "").split("\n").slice(1, 6).join("\n")}`);
+    // The console only says "Failed to load resource"; record which URL failed instead
+    const onResponse = (r: { status(): number; url(): string }) => {
+      if (r.status() >= 400) log.errors.push(`HTTP ${r.status()} ${new URL(r.url()).pathname}`);
+    };
     gm.on("console", onConsole);
     gm.on("pageerror", onPageError);
+    gm.on("response", onResponse);
     await use({ ...log, allow: (r: RegExp) => allowed.push(r) });
     gm.off("console", onConsole);
     gm.off("pageerror", onPageError);
+    gm.off("response", onResponse);
 
     // Keep a running list of deprecations across the whole run
     if (log.deprecations.length) {
