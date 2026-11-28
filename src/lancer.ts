@@ -124,6 +124,10 @@ addEnrichers();
 Hooks.once("init", () => {
   console.log(`Initializing LANCER RPG System ${LANCER.ASCII}`);
 
+  // Lancer areas are measured in grid spaces. Foundry v14 replaced the core.gridTemplates setting
+  // (which Lancer defaulted to true) with this template-mode configuration for Regions.
+  (CONFIG.Region as any).templateModeConfig.gridBased = true;
+
   // Add this schema for each document type.
   // game.documentTypes.Item.forEach(type => CONFIG.Item.dataModels[type] = MyItemModel);
   CONFIG.Item.dataModels[EntryType.PILOT_ARMOR] = PilotArmorModel;
@@ -356,16 +360,6 @@ Hooks.once("init", () => {
   Hooks.on("renderPrototypeTokenConfig", extendTokenConfig);
 });
 
-Hooks.once("setup", () => {
-  /////////////////////////////////
-  // DIRTY HACK DO NOT REPLICATE //
-  /////////////////////////////////
-  // Change the default value of the grid based templates option
-  // TODO Remove when we get https://github.com/foundryvtt/foundryvtt/issues/11477
-  const gridTemplates = game.settings.settings.get("core.gridTemplates");
-  if (gridTemplates) gridTemplates.default = true;
-});
-
 /* ------------------------------------ */
 /* When ready                           */
 /* ------------------------------------ */
@@ -522,7 +516,7 @@ Hooks.on("renderCombatTrackerConfig", extendCombatTrackerConfig);
 
 // Disable token vision and fog exploration by default in scene config
 Hooks.on("preCreateScene", scene => {
-  scene.updateSource({ tokenVision: false, "fog.exploration": false });
+  scene.updateSource({ tokenVision: false, "fog.mode": CONST.FOG_EXPLORATION_MODES.DISABLED });
 });
 
 Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
