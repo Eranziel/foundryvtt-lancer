@@ -33,7 +33,7 @@ import { richTextEdit } from "./module/apps/text-editor";
 import { LCPManager, addLCPManagerButton } from "./module/apps/lcp-manager/lcp-manager";
 import { preloadTemplates } from "./module/preload-templates";
 import { registerSettings } from "./module/settings";
-import { applyTheme } from "./module/themes";
+import { applyTheme, applySimpleFonts } from "./module/themes";
 import * as migrations from "./module/world_migration";
 
 // Import sliding HUD (used for accuracy/difficulty windows)
@@ -49,7 +49,7 @@ tippy.setDefaultProps({ theme: "lancer-small", arrow: false, delay: [400, 200] }
 // import { importCC } from "./module/actor/import";
 import { LancerCombat, LancerCombatant } from "./module/combat/lancer-combat";
 import { LancerCombatTracker } from "./module/combat/lancer-combat-tracker";
-import { LancerActiveEffect } from "./module/effects/lancer-active-effect";
+import { LancerActiveEffect, registerLancerChangeTypes } from "./module/effects/lancer-active-effect";
 import { EntryType } from "./module/enums";
 import { targetsFromTemplate } from "./module/flows/_template";
 import { registerHandlebarsHelpers } from "./module/helpers";
@@ -124,7 +124,11 @@ addEnrichers();
 Hooks.once("init", () => {
   console.log(`Initializing LANCER RPG System ${LANCER.ASCII}`);
 
-  CONFIG.ActiveEffect.legacyTransferral = false;
+  // Lancer areas are measured in grid spaces. Foundry v14 replaced the core.gridTemplates setting
+  // (which Lancer defaulted to true) with this template-mode configuration for Regions.
+  const templateModeConfig = (CONFIG.Region as any).templateModeConfig;
+  if (templateModeConfig) templateModeConfig.gridBased = true;
+  else console.warn("LANCER | CONFIG.Region.templateModeConfig missing; attack areas may not be grid-based");
 
   // Add this schema for each document type.
   // game.documentTypes.Item.forEach(type => CONFIG.Item.dataModels[type] = MyItemModel);
@@ -203,6 +207,8 @@ Hooks.once("init", () => {
   registerSettings();
   // Apply theme colors
   applyTheme(game.settings.get(game.system.id, LANCER.setting_ui_theme) as "gms" | "msmc" | "horus");
+  // Apply simple fonts if enabled
+  applySimpleFonts(game.settings.get(game.system.id, LANCER.setting_simple_fonts) as boolean);
 
   // Register flow steps
   const { flows, flowSteps } = registerFlows();
@@ -249,6 +255,9 @@ Hooks.once("init", () => {
   CONFIG.Actor.documentClass = LancerActor;
   CONFIG.Item.documentClass = LancerItem;
   CONFIG.ActiveEffect.documentClass = LancerActiveEffect;
+  // Must happen at init: CONFIG.ActiveEffect.changeTypes is read into a memoized registry on the
+  // first effect application, so a later registration would be ignored.
+  registerLancerChangeTypes();
   CONFIG.Token.documentClass = LancerTokenDocument;
   CONFIG.Token.objectClass = LancerToken;
   // @ts-expect-error ???
@@ -310,8 +319,8 @@ Hooks.once("init", () => {
   CONFIG.ui.pause = LancerGamePause;
 
   CONFIG.Dice.fulfillment.dice = {
-    // Disabled due to https://github.com/foundryvtt/foundryvtt/issues/13694
-    // dc : { icon: "<i class='fa-solid fa-coins'></i>", label: "dc" },
+    // Needs Foundry 14.361+ for https://github.com/foundryvtt/foundryvtt/issues/13694
+    dc: { icon: "<i class='fa-solid fa-coins'></i>", label: "dc" },
     d3: { icon: "<i class='fa-solid fa-dice-d6'></i>", label: "d3" },
     ...CONFIG.Dice.fulfillment.dice,
   };
@@ -351,16 +360,6 @@ Hooks.once("init", () => {
   // Extend TokenConfig for token size automation
   Hooks.on("renderTokenConfig", extendTokenConfig);
   Hooks.on("renderPrototypeTokenConfig", extendTokenConfig);
-});
-
-Hooks.once("setup", () => {
-  /////////////////////////////////
-  // DIRTY HACK DO NOT REPLICATE //
-  /////////////////////////////////
-  // Change the default value of the grid based templates option
-  // TODO Remove when we get https://github.com/foundryvtt/foundryvtt/issues/11477
-  const gridTemplates = game.settings.settings.get("core.gridTemplates");
-  if (gridTemplates) gridTemplates.default = true;
 });
 
 /* ------------------------------------ */
@@ -458,9 +457,12 @@ Hooks.on("updateCombat", (_combat, changes) => {
     "turn" in changes &&
     game.user?.isGM
   ) {
-    canvas?.templates?.placeables.forEach(t => {
-      if (t.document.getFlag("lancer", "isAttack")) t.document.delete();
-    });
+    // Attack templates are Regions since v14
+    const attackRegions =
+      canvas?.scene?.regions
+        .filter((r: RegionDocument.Implementation) => !!r.getFlag("lancer", "isAttack"))
+        .map((r: RegionDocument.Implementation) => r.id!) ?? [];
+    if (attackRegions.length) canvas!.scene!.deleteEmbeddedDocuments("Region", attackRegions);
   }
   // This can be removed in v10
   if (foundry.utils.hasProperty(changes, "turn")) {
@@ -516,7 +518,11 @@ Hooks.on("renderCombatTrackerConfig", extendCombatTrackerConfig);
 
 // Disable token vision and fog exploration by default in scene config
 Hooks.on("preCreateScene", scene => {
-  scene.updateSource({ tokenVision: false, "fog.exploration": false });
+  // v14 replaced the fog.exploration boolean with fog.mode; fall back if the constant is absent
+  const fogModes = (CONST as any).FOG_EXPLORATION_MODES;
+  scene.updateSource(
+    fogModes ? { tokenVision: false, "fog.mode": fogModes.DISABLED } : { tokenVision: false, "fog.exploration": false }
+  );
 });
 
 Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
@@ -578,13 +584,15 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
             default:
               actor.beginStatFlow("system.hull");
               break;
+            // The stat fields are agi/sys/eng. "system.agility" and "system.systems" do not exist, so
+            // those checks used to roll a silent +0 instead of the mech's actual value.
             case "agi":
             case "agility":
-              actor.beginStatFlow("system.agility");
+              actor.beginStatFlow("system.agi");
               break;
             case "sys":
             case "systems":
-              actor.beginStatFlow("system.systems");
+              actor.beginStatFlow("system.sys");
               break;
             case "eng":
             case "engineering":
@@ -818,15 +826,17 @@ async function printUpdateMessage() {
 }
 
 function addSettingsButtons(_app: foundry.applications.sidebar.tabs.Settings, html: HTMLElement) {
-  const lancerHeader = $(`<h2>LANCER</h2>
-            <div id="settings-lancer"></div>`);
+  // v14 sidebar groups buttons into <section>s; #settings-game is gone
+  const lancerSection = $(`<section class="lancer flexcol">
+            <h4 class="divider">LANCER</h4>
+        </section>`);
 
-  const faqButton = $(`<button id="triggler-form" data-action="triggler">
-            <i class="fas fa-robot"></i>LANCER Help
+  const faqButton = $(`<button type="button" id="triggler-form">
+            <i class="fas fa-robot" inert></i> LANCER Help
         </button>`);
 
-  $(html).find("#settings-game").after(lancerHeader);
-  $(html).find("#settings-lancer").append(faqButton);
+  lancerSection.append(faqButton);
+  $(html).find("section.settings").after(lancerSection);
 
   faqButton.on("click", async () => {
     let helpContent = await foundry.applications.handlebars.renderTemplate(

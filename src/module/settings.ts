@@ -5,7 +5,7 @@ import type { LancerCombat, LancerCombatant } from "./combat/lancer-combat";
 import { setAppearance } from "./combat/lancer-combat-tracker";
 import { LANCER } from "./config";
 import { LancerActiveEffect } from "./effects/lancer-active-effect";
-import { applyTheme } from "./themes";
+import { applyTheme, applySimpleFonts } from "./themes";
 import fields = foundry.data.fields;
 
 export const registerSettings = function () {
@@ -54,6 +54,16 @@ export const registerSettings = function () {
     default: false,
   });
 
+  game.settings.register(game.system.id, LANCER.setting_simple_fonts, {
+    name: "lancer.simpleFonts.name",
+    hint: "lancer.simpleFonts.hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: (v: boolean) => applySimpleFonts(v),
+  });
+
   game.settings.register(game.system.id, LANCER.setting_ui_theme, {
     name: "lancer.uiTheme.name",
     hint: "lancer.uiTheme.hint",
@@ -100,9 +110,9 @@ export const registerSettings = function () {
         sparri: "lancer.pauseIcon.sparri",
         voladores: "lancer.pauseIcon.voladores",
       },
-
       initial: "gms",
     }),
+    default: "gms",
   });
 
   game.settings.registerMenu(game.system.id, LANCER.setting_status_icons, {
@@ -138,6 +148,23 @@ export const registerSettings = function () {
     config: false,
     type: AutomationOptions,
     default: new AutomationOptions(),
+  });
+
+  game.settings.register(game.system.id, LANCER.setting_scan_outputs, {
+    name: "lancer.scanOutput.name",
+    hint: "lancer.scanOutput.hint",
+    scope: "world",
+    config: true,
+    type: new foundry.data.fields.StringField({
+      required: true,
+      choices: {
+        both: "lancer.scanOutput.both",
+        chat: "lancer.scanOutput.chat",
+        journal: "lancer.scanOutput.journal",
+      },
+      initial: "both",
+    }),
+    default: "both",
   });
 
   game.settings.registerMenu(game.system.id, LANCER.setting_actionTracker, {

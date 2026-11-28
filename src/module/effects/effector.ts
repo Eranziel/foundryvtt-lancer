@@ -28,40 +28,11 @@ export class EffectHelper {
   // Track our parent actor
   constructor(private readonly actor: LancerActor) {}
 
-  // Set the expected effects from a given uuid
-  // Kick off an update if update == true
-  // If render, then the update will require redraw.
-  async setEphemeralEffects(source_uuid: string, data: [], visible: boolean = true) {
-    let es: InheritedEffectsState = {
-      from_uuid: source_uuid,
-      data,
-      visible,
-    };
-    return this.actor.update(
-      {
-        "system.inherited_effects": es,
-      },
-      {
-        render: visible,
-      }
-    );
-  }
-
-  // Clear the expected effects for a given uuid
-  // Kick off an update if update == true
-  async clearEphemeralEffects() {
-    let curr = this.actor.system.inherited_effects as InheritedEffectsState | null;
-    if (curr) {
-      await this.actor.update(
-        {
-          "system.-=inherited_effects": null,
-        },
-        {
-          render: curr.visible,
-        }
-      );
-    }
-  }
+  // setEphemeralEffects / clearEphemeralEffects used to write and clear system.inherited_effects for
+  // a single recipient. propagateEffectsInner writes that state for every recipient in one batched
+  // request instead, and nothing else called them -- not in this system, not in any installed
+  // module. Note for anyone reinstating a clear: assign null rather than the "-=" delete key, which
+  // v14 silently ignores here (the effects simply stay put, with no error to show for it).
 
   // Generate activeffects based on our system.ephemeral_effect state
   inheritedEffects(): LancerActiveEffect[] {
@@ -121,18 +92,12 @@ export class EffectHelper {
       return;
     }
 
-    // Define our actual logic for passing down effects
-    const propagateTo = async (target: LancerActor) => {
-      console.debug(`Actor ${this.actor.name} propagating effects to ${target.name}`);
-      // Add new from this pilot
-      let changes = foundry.utils.duplicate(this._passdownEffectTracker.curr_value);
-      changes.forEach(c => {
-        c.flags[game.system.id] ??= {};
-        c.flags[game.system.id].deep_origin = c.origin;
-        c.origin = this.actor.uuid;
-      });
-      await target.effectHelper.setEphemeralEffects(this.actor.uuid, changes);
-    };
+    // Effects are attributed back to us by uuid, which an unstored actor does not have
+    const from_uuid = this.actor.uuid;
+    if (!from_uuid) return;
+
+    // Work out who should receive our effects
+    let targets: LancerActor[] = [];
 
     // Pilots try to propagate to their mech
     if (this.actor.is_pilot()) {
@@ -141,7 +106,7 @@ export class EffectHelper {
         this.actor.system.active_mech?.status == "resolved" &&
         this.actor.system.active_mech.value.system.pilot?.id == this.actor.uuid
       ) {
-        await propagateTo(this.actor.system.active_mech.value);
+        targets.push(this.actor.system.active_mech.value);
       }
     }
 
@@ -149,21 +114,47 @@ export class EffectHelper {
     else if (this.actor.is_mech()) {
       let pilot = this.actor.system.pilot?.value ?? null;
       // Find our controlled deployables
-      let ownedDeployables = game.actors!.filter(
+      targets = game.actors!.filter(
         a =>
           a.is_deployable() &&
           a.system.owner !== null &&
           (a.system.owner.value == this.actor || a.system.owner.value == pilot)
-      );
-      for (let dep of ownedDeployables) {
-        await propagateTo(dep); // TODO - look for active tokens instead?
-      }
+      ); // TODO - look for active tokens instead?
     } else if (this.actor.is_npc()) {
       // Find our controlled deployables. Simpler here
-      let ownedDeployables = game.actors!.filter(a => a.is_deployable() && a.system.owner?.value == this.actor);
-      for (let dep of ownedDeployables) {
-        await propagateTo(dep); // TODO - look for active tokens instead?
-      }
+      targets = game.actors!.filter(a => a.is_deployable() && a.system.owner?.value == this.actor);
+    }
+
+    // An actor that was never stored has no id to address an update to
+    targets = targets.filter(t => !!t.id);
+    if (!targets.length) return;
+
+    const stateFor = (target: LancerActor): InheritedEffectsState => {
+      console.debug(`Actor ${this.actor.name} propagating effects to ${target.name}`);
+      let changes = foundry.utils.duplicate(this._passdownEffectTracker.curr_value);
+      changes.forEach((c: any) => {
+        c.flags[game.system.id] ??= {};
+        c.flags[game.system.id].deep_origin = c.origin;
+        c.origin = from_uuid;
+      });
+      return { from_uuid, data: changes, visible: true };
+    };
+
+    // A synthetic actor on an unlinked token carries the id of the world actor it came from, so
+    // an update addressed by _id would land on that world actor instead. Those go one at a time.
+    // Only the pilot branch can produce one -- the deployable branches read game.actors.
+    const stored = targets.filter(t => !t.isToken);
+    const synthetic = targets.filter(t => t.isToken);
+
+    // One request for the stored ones rather than a round trip per child. A mech with several
+    // deployables was previously issuing that many sequential updates on every change.
+    if (stored.length) {
+      await LancerActor.updateDocuments(
+        stored.map(target => ({ _id: target.id!, "system.inherited_effects": stateFor(target) }))
+      );
+    }
+    for (const target of synthetic) {
+      await target.update({ "system.inherited_effects": stateFor(target) });
     }
   }
 
@@ -186,7 +177,9 @@ export class EffectHelper {
    */
   async removeActiveEffect(effect: string) {
     const target_effect = this.findEffect(effect);
-    target_effect?.delete();
+    // Awaited: both methods are async, and a caller that awaits them is entitled to have the
+    // deletion actually be done -- Stabilize/Cool clears Exposed and then writes its own update.
+    await target_effect?.delete();
   }
 
   /**
@@ -194,14 +187,19 @@ export class EffectHelper {
    * @param effects Array of String names of the ActiveEffects to remove.
    */
   async removeActiveEffects(effects: string[]) {
-    const target_effects = effects.map(e => this.findEffect(e));
-    if (!target_effects || !target_effects.some(e => !!e)) return;
-    this.actor.deleteEmbeddedDocuments(
-      "ActiveEffect",
-      target_effects.map(e => e?.id || "")
-    );
+    // Only the names that actually matched. Mapping a miss to "" used to hand an empty id to
+    // deleteEmbeddedDocuments alongside the real ones.
+    const target_ids = effects.map(e => this.findEffect(e)?.id).filter((id): id is string => !!id);
+    if (!target_ids.length) return;
+    await this.actor.deleteEmbeddedDocuments("ActiveEffect", target_ids);
   }
 
+  /**
+   * Find an ActiveEffect on the Actor whose statuses include the given name.
+   *
+   * Used by removeActiveEffect and removeActiveEffects above, and also reachable through the
+   * game.lancer API.
+   */
   findEffect(effect: string): LancerActiveEffect | null {
     return this.actor.effects.find(eff => eff.statuses.some((name: string) => name.includes(effect)));
   }

@@ -49,9 +49,10 @@
   <section class="sheet-body scroll-body">
     {{!-- Cloud Management Tab --}}
     <div class="tab manage" data-group="primary" data-tab="cloud">
-      <div style="display: grid; grid-template: auto / 1fr 1fr">
-        <div class="card clipped" style="grid-area: 1/1/2/3">
+      <div class="cloud-tab__body">
+        <div class="cloud-import card clipped">
           <span class="lancer-header lancer-primary major">{{localize "lancer.pilot-sheet.cloud-header.label"}}</span>
+          <span class="cloud-import-description">{{localize "lancer.pilot-sheet.cloud-download.description"}}</span>
           <input
             class="lancer-input major"
             style="text-align: center"
@@ -61,26 +62,42 @@
             data-dtype="String"
             placeholder='{{localize "lancer.pilot-sheet.cloud-header.raw-placeholder"}}'
           >
-        </div>
-
-        <div class="card clipped" style="grid-area: 2/1/3/2">
-          <span class="lancer-header lancer-primary major">{{localize "lancer.pilot-sheet.cloud-download.label"}}</span>
-          <a class="cloud-control lancer-button" style="align-self: center" data-action="download">
-            <i class="cci cci-tech-quick i--dark i--5"></i>
-          </a>
-          <span class="minor desc-text" style="text-align: center">
+          <button
+            type="button"
+            class="cloud-control lancer-button"
+            style="align-self: center"
+            data-action="download"
+          >
+            <i class="cci cci-tech-quick i--dark i--5"></i> {{localize 'lancer.pilot-sheet.cloud-download.label'}}
+          </button>
+          <span class="last-sync minor desc-text">
             {{localize "lancer.pilot-sheet.cloud-download.lastSync" timestamp=system.last_cloud_update}}
           </span>
         </div>
 
-        <div class="card clipped" style="grid-area: 2/2/3/3">
-          <span class="lancer-header lancer-primary major">{{localize "lancer.pilot-sheet.cloud-upload.label"}}</span>
-          <span>{{localize "lancer.pilot-sheet.cloud-upload.wip"}}</span>
-        </div>
-
-        <div class="card clipped" style="grid-area: 3/1/4/2">
+        <div class="file-import card clipped">
           <span class="lancer-header lancer-primary major">{{localize "lancer.pilot-sheet.json-import.label"}}</span>
-          <input id="pilot-json-import" type="file" name="pilot-json-up" class="lcp-up" accept=".json">
+          <span class="file-import-description monospace">{{
+              localize "lancer.pilot-sheet.json-import.description"
+            }}</span>
+          <div class="file-select-container">
+            <label class="lancer-file-input">
+              <input
+                id="pilot-json-import"
+                type="file"
+                aria-label="{{localize 'lancer.pilot-sheet.json-import.placeholder'}}"
+                name="pilot-json-up"
+                accept=".json"
+              >
+
+              <span class="lancer-file-input-display">
+                <div class="lancer-file-input__button">Browse</div>
+                <span class="lancer-file-input__filenames">{{
+                    localize "lancer.pilot-sheet.json-import.placeholder"
+                  }}</span>
+              </span>
+            </label>
+          </div>
         </div>
       </div>
     </div>
@@ -110,8 +127,8 @@
     <div class="tab pilot flexcol" data-group="primary" data-tab="narrative">
       <div class="card clipped">
         <div class="flexrow">
-          {{{clicker-stat-card "LICENSE LEVEL" "mdi mdi-shield-outline" "system.level" false}}}
-          {{{stat-rollable-card "GRIT" "cci cci-armor" "system.grit"}}}
+          {{{clicker-stat-card "level" "mdi mdi-shield-outline" "system.level" false}}}
+          {{{stat-rollable-card "grit" "cci cci-armor" "system.grit"}}}
         </div>
       </div>
 
@@ -227,10 +244,12 @@
       </div>
 
       <div class="card clipped">
-        <span class="lancer-header lancer-primary submajor">ATTACK UTILITIES</span>
+        <span class="lancer-header lancer-primary submajor">{{
+            localize "lancer.common-sheet.headers.combatUtilities"
+          }}</span>
         <div class="lancer-flow-button-grid">
           {{{flow-button "BASIC ATTACK" "BasicAttack"}}}
-          {{{flow-button "DAMAGE" "Damage"}}}
+          {{{flow-button (localize "lancer.common-sheet.buttons.damage") "Damage"}}}
         </div>
       </div>
 
@@ -288,10 +307,10 @@
       </div>
 
       <div class="flexrow">
-        {{{clicker-stat-card "HUL" "" "system.hull" true}}}
-        {{{clicker-stat-card "AGI" "" "system.agi" true}}}
-        {{{clicker-stat-card "SYS" "" "system.sys" true}}}
-        {{{clicker-stat-card "ENG" "" "system.eng" true}}}
+        {{{clicker-stat-card "hull" "" "system.hull" true}}}
+        {{{clicker-stat-card "agi" "" "system.agi" true}}}
+        {{{clicker-stat-card "sys" "" "system.sys" true}}}
+        {{{clicker-stat-card "eng" "" "system.eng" true}}}
       </div>
 
       {{!-- Talents --}}

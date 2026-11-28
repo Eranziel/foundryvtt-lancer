@@ -72,8 +72,7 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
     const filter = new Set(types);
     switch (self.type) {
       case EntryType.MECH_WEAPON:
-        const p = self.system.selected_profile_index;
-        return self.system.profiles[p].range.filter(r => filter.has(r.type));
+        return (self.system.active_profile?.range ?? []).filter(r => filter.has(r.type));
       case EntryType.PILOT_WEAPON:
         return self.system.range.filter(r => filter.has(r.type));
       case EntryType.NPC_FEATURE:
@@ -90,7 +89,8 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
       range: [],
     };
     if (this.is_mech_weapon()) {
-      const profile = this.system.profiles[this.system.selected_profile_index];
+      const profile = this.system.active_profile;
+      if (!profile) return result;
       result.type = profile.type || null;
       result.range.push(...profile.range);
       result.damage = result.damage ?? [];
@@ -188,11 +188,13 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
     } else if (this.is_talent()) {
       // Talent apply unlocked items
       let unlocked_ranks = this.system.ranks.slice(0, this.system.curr_rank);
+      // An exclusive highest rank supersedes the bonuses and counters of the ranks below it
+      const top_rank = unlocked_ranks[unlocked_ranks.length - 1];
+      const granting_ranks = top_rank?.exclusive ? [top_rank] : unlocked_ranks;
       this.system.actions = unlocked_ranks.flatMap(a => a.actions);
-      this.system.bonuses = unlocked_ranks.flatMap(a => a.bonuses);
-      this.system.counters = unlocked_ranks.flatMap(a => a.counters);
+      this.system.bonuses = granting_ranks.flatMap(a => a.bonuses);
+      this.system.counters = granting_ranks.flatMap(a => a.counters);
       this.system.synergies = unlocked_ranks.flatMap(a => a.synergies);
-      // TODO - handle exclusive
     } else if (this.is_bond()) {
       // Construct uses from frequency
       this.system.powers = this.system.powers.map(p => fixupPowerUses(p));
@@ -215,7 +217,7 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
     if (this.is_mech_weapon()) {
       // Add mod bonuses to all profiles
       for (let profile of this.system.profiles) {
-        if (this.system.mod) {
+        if (this.system.mod && !this.system.mod.system.destroyed) {
           profile.bonus_damage.push(...this.system.mod.system.added_damage);
           profile.bonus_range.push(...this.system.mod.system.added_range);
           profile.bonus_tags.push(...this.system.mod.system.added_tags);
@@ -298,7 +300,7 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
    */
   _generateEphemeralEffects(): LancerActiveEffect[] {
     // Destroyed items produce no effects
-    if ((this as any).destroyed === true || !this.isEquipped()) return [];
+    if ((this.system as any).destroyed === true || !this.isEquipped()) return [];
 
     // Generate from bonuses + innate effects
     let effects = [];
@@ -339,13 +341,14 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
       case EntryType.WEAPON_MOD:
       case EntryType.CORE_BONUS:
       case EntryType.TALENT:
+      case EntryType.RESERVE:
         bonus_groups.push({ bonuses: (this as any).system.bonuses });
         break;
       case EntryType.MECH_WEAPON:
         let tamw = this as unknown as LancerMECH_WEAPON;
         bonus_groups.push({
-          group: tamw.system.active_profile.name || tamw.system.active_profile?.name,
-          bonuses: tamw.system.active_profile.bonuses,
+          group: tamw.system.active_profile?.name,
+          bonuses: tamw.system.active_profile?.bonuses ?? [],
         });
         break;
     } // Nothing else needs particular care
@@ -369,6 +372,22 @@ export class LancerItem<out SubType extends Item.SubType = Item.SubType> extends
   protected async _preCreate(...[data, options, user]: Parameters<Item["_preCreate"]>): Promise<boolean | void> {
     const allowed = await super._preCreate(data, options, user);
     if (allowed === false) return false;
+
+    // A duplicated NPC feature, class or template is a new item and needs its own lid; otherwise classes and
+    // templates that list it by lid resolve to the original instead.
+    const npcTypes: string[] = [EntryType.NPC_FEATURE, EntryType.NPC_CLASS, EntryType.NPC_TEMPLATE];
+    if (
+      (data?._stats as { duplicateSource?: string } | undefined)?.duplicateSource &&
+      !this.parent &&
+      npcTypes.includes(this.type)
+    ) {
+      this.updateSource({
+        system: {
+          lid: `${generateItemID(EntryTypeLidPrefix(this.type as EntryType), data.name ?? this.name)}-${randomString(8)}`,
+        },
+      });
+      return;
+    }
 
     // Only apply these defaults for fresh documents
     if (data?._stats?.createdTime) return;

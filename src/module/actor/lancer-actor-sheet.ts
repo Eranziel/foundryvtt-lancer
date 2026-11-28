@@ -6,8 +6,9 @@ import { LancerActiveEffect } from "../effects/lancer-active-effect";
 import { EntryType } from "../enums";
 import { LancerFlowState } from "../flows/interfaces";
 import { beginItemChatFlow } from "../flows/item";
+import { ScanFlow } from "../flows/scan";
 import { CollapseHandler, applyCollapseListeners, initializeCollapses } from "../helpers/collapse";
-import { handleGenControls, handlePopoutTextEditor } from "../helpers/commons";
+import { enrichTextFields, handleGenControls, handlePopoutTextEditor } from "../helpers/commons";
 import {
   DroppableFlowType,
   type LancerFlowDropData,
@@ -338,6 +339,9 @@ export class LancerActorSheet<T extends LancerActorType> extends foundry.appv1.s
         case BasicFlowType.TechAttack:
           this.actor.beginBasicTechAttackFlow(flowArgs?.title ?? undefined);
           break;
+        case BasicFlowType.Scan:
+          const target = game.user.targets.first();
+          this.actor.beginScanFlow(target);
       }
     });
 
@@ -466,13 +470,20 @@ export class LancerActorSheet<T extends LancerActorType> extends foundry.appv1.s
       let isAction = !isDeployable && path.includes("action");
       let isCoreSystem = !isDeployable && path.includes("core_system");
 
+      if (isDeployable) {
+        // A deployable's ACTIVATE/DEACTIVATE/RECALL/REDEPLOY. The uuid addresses the deployable
+        // actor, not an item, so resolve it as one -- and the path is "deployable.<field>" rather
+        // than a dotpath, because those fields hold a bare ActivationType with no action behind it.
+        const deployable = LancerActor.fromUuidSync(itemId, `Invalid actor ID: ${itemId}`);
+        deployable.beginDeployableActionFlow(path.split(".")[1] ?? "");
+        return;
+      }
+
       const item = LancerItem.fromUuidSync(itemId ?? "", `Invalid item ID: ${itemId}`);
       if (isAction) {
         item.beginActivationFlow(path);
       } else if (isCoreSystem) {
         item.beginCoreActiveFlow(path);
-      } else if (isDeployable) {
-        // TODO - deployable actions
       } else {
         ui.notifications!.error("Could not infer action type");
       }
@@ -595,6 +606,7 @@ export class LancerActorSheet<T extends LancerActorType> extends foundry.appv1.s
     }
     data.effect_categories = LancerActiveEffect.prepareActiveEffectCategories(this.actor);
     data.deployables = lookupOwnedDeployables(this.actor);
+    data.enriched = await enrichTextFields(this.actor, ["system.notes", "system.history", "system.detail"]);
     console.log(`${lp} Rendering with following actor ctx: `, data);
     return data;
   }

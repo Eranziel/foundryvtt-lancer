@@ -1,4 +1,4 @@
-@use "styles/variables" as *;
+@use "./variables" as *;
 
 @layer lancer.overrides {
   /* ===== THEMING CLASSES ===== */
@@ -62,6 +62,16 @@
 
     .sidebar-tab {
       --sidebar-background: var(--lancer-light-app-bg);
+    }
+  }
+
+  /* Simple fonts override */
+  body.lancer-simple-fonts {
+    --header-font-family: Helvetica, Arial, sans-serif;
+
+    /* Pause overlay is intentionally excluded from the simple fonts setting */
+    #pause.lancer-pause figcaption {
+      font-family: Orbitron, Helvetica, Arial, sans-serif;
     }
   }
 

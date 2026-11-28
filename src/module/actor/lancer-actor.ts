@@ -1,5 +1,5 @@
 import { LANCER, replaceDefaultResource } from "../config";
-import { DamageType, EntryType } from "../enums";
+import { ActivationType, DamageType, EntryType } from "../enums";
 import { AppliedDamage } from "./damage-calc";
 import type { SystemTemplates } from "../system-template";
 import {
@@ -32,6 +32,9 @@ import { rollEvalSync, tokenScrollText, type TokenScrollTextOptions } from "../u
 import { BurnFlow } from "../flows/burn";
 import { createChatMessageStep } from "../flows/_render";
 import { DamageRollFlow } from "../flows/damage";
+import { ScanFlow } from "../flows/scan";
+import { ActivationFlow } from "../flows/activation";
+import type { LancerToken } from "../token";
 
 const lp = LANCER.log_prefix;
 
@@ -263,6 +266,10 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       console.log("Actor is not a LancerActor:", this);
       return super.prepareBaseData();
     }
+    // Core sets up state that the active effect workflow depends on -- as of v14 this
+    // includes `tokenActiveEffectChanges`, which applyActiveEffects() writes to
+    // unconditionally. Skipping it leaves that undefined and breaks data preparation.
+    super.prepareBaseData();
     // TODO: Move these to the datamodels themselves
     // 1. First, finalize our system tasks. Items should be (minimally) prepared by now, so we can resolve embedded items
     // this.system.finalize_tasks();
@@ -394,6 +401,23 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
    *  - Finalize derived data on weaponry based on fully prepared actor statistics
    */
   prepareDerivedData() {
+    // Same omission that was fixed for prepareBaseData: core does its own work in the
+    // derived-data step (and v14's phased active effect changes depend on that ordering),
+    // so the chain has to be unbroken.
+    super.prepareDerivedData();
+
+    // Size bonuses (e.g. Fomorian Frame) move a mech along the size increments rather than adding
+    // numerically, so a size 1/2 frame becomes size 1, not 1.5. Size is capped at 3.
+    if (this.is_mech()) {
+      const base = this.system.loadout.frame?.value?.system.stats.size as number | undefined;
+      const delta = this.system.size - (base ?? this.system.size);
+      const steps = [0.5, 1, 2, 3];
+      const start = base === undefined ? -1 : steps.indexOf(base);
+      if (delta !== 0 && Number.isInteger(delta) && start >= 0) {
+        this.system.size = steps[Math.min(Math.max(start + delta, 0), steps.length - 1)];
+      }
+    }
+
     // Ask items to prepare their final attributes using weapon_bonuses / equip information
     for (let item of this.items.contents) {
       item.prepareFinalAttributes();
@@ -782,7 +806,8 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
   async swapFrameImage(newFrame: LancerFRAME | LancerNPC_CLASS): Promise<void> {
     if (!game.users.activeGM?.isSelf || !(this.is_mech() || this.is_npc())) return;
 
-    let new_frame_path = frameToPath(newFrame?.name);
+    // Rebake support - remove trailing " [K]"
+    let new_frame_path = frameToPath(newFrame?.name.replace(/ \[K\]$/, ""));
     let default_img = this.is_mech()
       ? "systems/lancer/assets/icons/mech.svg"
       : "systems/lancer/assets/icons/npc_class.svg";
@@ -1100,6 +1125,58 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       invade: true,
     };
     const flow = new TechAttackFlow(this, params);
+    return await flow.begin();
+  }
+
+  async beginScanFlow(target?: LancerToken): Promise<boolean> {
+    const flow = new ScanFlow(this, { target });
+    return await flow.begin();
+  }
+
+  /**
+   * Announce one of a deployable's standard actions -- activation, deactivation, recall, redeploy.
+   *
+   * Those four fields hold only an ActivationType, the cost of the action, with no action object to
+   * point a flow at. So build one here: the card carries the deployable's own detail text, which is
+   * what describes what activating or recalling it actually does. Nothing is moved or spawned; the
+   * system has no deployable placement to drive.
+   */
+  async beginDeployableActionFlow(field: string): Promise<boolean> {
+    if (!this.is_deployable()) {
+      ui.notifications?.error(`${this.name} is not a deployable.`);
+      return false;
+    }
+    const activation = (this.system as Record<string, any>)[field] as ActivationType | null | undefined;
+    if (!activation) {
+      ui.notifications?.error(`${this.name} has no ${field} action.`);
+      return false;
+    }
+    // The card should read what the chip read: the fields are named activation/deactivation, the
+    // buttons say ACTIVATE/DEACTIVATE.
+    const label = { activation: "ACTIVATE", deactivation: "DEACTIVATE", recall: "RECALL", redeploy: "REDEPLOY" }[
+      field
+    ] ?? field.toUpperCase();
+    const flow = new ActivationFlow(this, {
+      title: `${label} // ${this.name?.toUpperCase() ?? ""}`,
+      action: {
+        lid: `deployable_${field}`,
+        name: label,
+        activation,
+        detail: this.system.detail ?? "",
+        cost: 1,
+        frequency: "",
+        init: "",
+        trigger: "",
+        terse: "",
+        pilot: false,
+        mech: true,
+        tech_attack: false,
+        heat_cost: 0,
+        synergy_locations: [],
+        damage: [],
+        range: [],
+      },
+    });
     return await flow.begin();
   }
 

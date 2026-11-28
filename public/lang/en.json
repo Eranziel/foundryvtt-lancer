@@ -39,7 +39,9 @@
     "LancerNPCFeatureSheet": "Lancer System NPC Feature Sheet",
     "Actor": {
       "FIELDS": {
-        "activations": { "label": "Activations" }
+        "activations": {
+          "label": "Activations"
+        }
       }
     },
     "placeholder": {
@@ -48,6 +50,47 @@
     "common-sheet": {
       "tabs": {
         "effects": "<EFFECTS//ACTIVE>"
+      },
+      "headers": {
+        "combatUtilities": "COMBAT UTILITIES"
+      },
+      "buttons": {
+        "basicAttack": "MELEE/RANGED",
+        "damage": "DAMAGE",
+        "fullRepair": "FULL REPAIR",
+        "overheat": "OVERHEAT",
+        "scan": "SCAN",
+        "stabilize": "STABILIZE",
+        "structure": "STRUCTURE",
+        "tech": "TECH"
+      },
+      "shortStats": {
+        "hull": "HUL",
+        "agi": "AGI",
+        "sys": "SYS",
+        "eng": "ENG",
+        "level": "LICENSE LEVEL",
+        "grit": "GRIT",
+        "tier": "TIER",
+        "activations": "ACTIV",
+        "hp": "HP",
+        "evasion": "EVA",
+        "armor": "ARM",
+        "structure": "STRUCT",
+        "heat": "HEAT",
+        "heatcap": "HEAT CAP",
+        "edef": "EDEF",
+        "stress": "STRESS",
+        "speed": "SPD",
+        "save": "SAVE",
+        "sensor_range": "SENS",
+        "tech_attack": "T ATK",
+        "overcharge": "OVERCHARGE",
+        "burn": "BURN",
+        "overshield": "O.SHLD",
+        "repairs": "REP",
+        "size": "SZ",
+        "cost": "COST"
       }
     },
     "deployable-sheet": {
@@ -128,6 +171,7 @@
       },
       "cloud-download": {
         "label": "DOWNLOAD",
+        "description": "Use this section to import a Comp/Con share code.",
         "lastSync": "Last synced: {timestamp}"
       },
       "cloud-upload": {
@@ -135,7 +179,9 @@
         "wip": "FEATURE IN PROGRESS"
       },
       "json-import": {
-        "label": "IMPORT"
+        "label": "FILE IMPORT",
+        "description": "Use this section to import a JSON file exported from Comp/Con.",
+        "placeholder": "Select JSON file…"
       },
       "dossier": {
         "cs": "CALLSIGN",
@@ -207,6 +253,10 @@
       "name": "Floating Damage Numbers",
       "hint": "Enable floating damage numbers for changes to stats, including applying damage rolls. This setting is separate for each client."
     },
+    "simpleFonts": {
+      "name": "Use Simple/Plain Fonts",
+      "hint": "Replace stylized sci-fi header fonts with Helvetica for legibility. This setting is separate for each client."
+    },
     "uiTheme": {
       "name": "UI Theme",
       "hint": "Colour scheme for the UI, echoing Comp/Con's themes.",
@@ -234,6 +284,13 @@
       "ra": "RA",
       "sparri": "Sparri",
       "voladores": "Voladores"
+    },
+    "scanOutput": {
+      "name": "Scan Output Location",
+      "hint": "Where should scan results be recorded?",
+      "both": "Chat & Journal",
+      "chat": "Chat only",
+      "journal": "Journal only"
     },
     "statusIconsConfig": {
       "menu-name": "Status Icons",
@@ -413,6 +470,9 @@
         "passthrough": "Passthrough",
         "disabled": "Disabled",
         "inherited": "Inherited"
+      },
+      "changeType": {
+        "weaponBonus": "Weapon Bonus"
       }
     },
     "tables": {

@@ -327,7 +327,7 @@ export function bondPower(bond_path: string, power_index: number, options: Helpe
   let bond = resolveHelperDotpath<LancerBOND>(options, bond_path);
   let power = bond?.system.powers[power_index];
   if (!bond || !power) return "";
-  let body = `<span class="desc-text">${power.description}</span>`;
+  let body = `<span class="desc-text">${power.description ?? ""}</span>`;
   return `
     <div class="card clipped bond-power" data-uuid="${bond.uuid}" data-power-index="${power_index}">
       <div class="lancer-header lancer-primary medium clipped-top">
@@ -539,7 +539,7 @@ export function pilotGearRefview(gear_path: string, options: HelperOptions): str
     </div>
     <div class="pilot-gear-body flexcol">
       <div class="flexrow">
-        <div class="effect-text" style=" padding: 5px">
+        <div class="effect-text">
           ${gear.system.description || ""}
         </div>
         ${uses}
@@ -634,7 +634,7 @@ export function reserveRefView(reserve_path: string, options: HelperOptions): st
     </div>
     <div class="flexcol">
       <div class="flexrow">
-        <div class="effect-text" style=" padding: 5px">
+        <div class="effect-text">
           ${reserve.system.description}
         </div>
         ${actions}
@@ -887,7 +887,7 @@ export function manufacturer_ref(source_path: string, options: HelperOptions): s
 // This if for display purposes and does not provide editable fields
 export function licenseRefView(item_path: string, options: HelperOptions): string {
   let license = resolveHelperDotpath(options, item_path) as LancerLICENSE;
-  const mfr = manufacturerStyle(license.system.manufacturer);
+  const mfr = license.system.manufacturer ? manufacturerStyle(license.system.manufacturer) : "gms";
   return `
     <li class="card clipped ref set" ${ref_params(license)}>
       <div class="lancer-header ${mfr} medium clipped-top" style="grid-area: 1/1/2/3">
@@ -1175,11 +1175,14 @@ export function buildDeployableHTML(
       ${dep.system.detail}
     </div>`;
 
+  // These four are plain ActivationTypes -- the cost of the action, with no action object behind
+  // them, unlike system.actions below. The flow builds one on the fly from `field`, addressed
+  // through the deployable itself rather than whatever item happens to have granted it.
   let standardActions = [
-    { label: "ACTIVATE", action: dep.system.activation },
-    { label: "DEACTIVATE", action: dep.system.deactivation },
-    { label: "RECALL", action: dep.system.recall },
-    { label: "REDEPLOY", action: dep.system.redeploy },
+    { label: "ACTIVATE", action: dep.system.activation, field: "activation" },
+    { label: "DEACTIVATE", action: dep.system.deactivation, field: "deactivation" },
+    { label: "RECALL", action: dep.system.recall, field: "recall" },
+    { label: "REDEPLOY", action: dep.system.redeploy, field: "redeploy" },
   ].filter(a => !!a.action);
   standardActions.forEach(a => {
     chips.push(
@@ -1187,8 +1190,10 @@ export function buildDeployableHTML(
         a.action,
         {
           label: a.label,
-          uuid: source ? source.item.uuid : undefined,
-          // path: a.path,
+          // Withheld when non-interactive: .noninteractive only softens the styling, it does not
+          // stop pointer events, so a chip given a uuid and path stays clickable regardless.
+          uuid: options?.nonInteractive ? undefined : dep.uuid,
+          path: options?.nonInteractive ? undefined : `deployable.${a.field}`,
         },
         options
       )
@@ -1483,6 +1488,14 @@ export function handleContextMenus(html: JQuery, doc: LancerActor | LancerItem, 
   _handleContextMenus(html, ".tag-list-append > .editable-tag-instance.compact-tag", "contextmenu", doc, view_only);
 }
 
+// Raise a document sheet above other windows. ApplicationV2 (e.g. the ActiveEffect
+// config) dropped `bringToTop` in Foundry v14 in favor of `bringToFront`, while the
+// AppV1 actor/item sheets still only expose `bringToTop`. Call whichever exists.
+function bringSheetToFront(sheet: { bringToTop?: () => unknown; bringToFront?: () => unknown }) {
+  if (typeof sheet.bringToFront === "function") sheet.bringToFront();
+  else sheet.bringToTop?.();
+}
+
 /** Handles context menus for
  * - Viewing an item sheet
  * - Marking items destroyed/repaired
@@ -1520,7 +1533,7 @@ function _handleContextMenus(
         let sheet = found_doc.sheet;
         // If the sheet is already rendered:
         if (sheet?.rendered) {
-          sheet.maximize().then(() => sheet!.bringToTop());
+          sheet.maximize().then(() => bringSheetToFront(sheet!));
         }
         // Otherwise render the sheet
         else sheet?.render(true);
@@ -1542,7 +1555,7 @@ function _handleContextMenus(
         let sheet = found_doc.sheet;
         // If the sheet is already rendered:
         if (sheet?.rendered) {
-          sheet.maximize().then(() => sheet!.bringToTop());
+          sheet.maximize().then(() => bringSheetToFront(sheet!));
         }
         // Otherwise render the sheet
         else sheet?.render(true);
@@ -1569,7 +1582,7 @@ function _handleContextMenus(
         let sheet = effects[index].sheet;
         // If the sheet is already rendered:
         if (sheet?.rendered) {
-          sheet.maximize().then(() => sheet!.bringToTop());
+          sheet.maximize().then(() => bringSheetToFront(sheet!));
         }
         // Otherwise render the sheet
         else sheet?.render(true);
@@ -1698,11 +1711,30 @@ function _handleContextMenus(
       let dd_ = dd(html);
       if (dd_) {
         let change = array_path_edit_changes(dd_.sub_doc, dd_.sub_path, null, "delete");
-        dd_.sub_doc.update({ [change.path]: change.new_val });
+        const updates: Record<string, unknown> = { [change.path]: change.new_val };
+        // Keep a weapon's selected profile pointing at a profile that still exists
+        const removedProfile = /^system\.profiles\.(\d+)$/.exec(dd_.sub_path);
+        if (removedProfile && dd_.sub_doc instanceof LancerItem && dd_.sub_doc.is_mech_weapon()) {
+          const removed = Number(removedProfile[1]);
+          const selected = dd_.sub_doc.system.selected_profile_index;
+          const remaining = (change.new_val as unknown[]).length;
+          updates["system.selected_profile_index"] =
+            removed < selected ? selected - 1 : Math.max(0, Math.min(selected, remaining - 1));
+        }
+        dd_.sub_doc.update(updates);
       }
     },
     condition: html => {
       let p = path(html);
+      // A mech weapon must keep at least one profile
+      const dd_ = dd(html);
+      if (
+        p?.substring(0, p.length - 2).endsWith("profiles") &&
+        dd_?.sub_doc instanceof LancerItem &&
+        dd_.sub_doc.is_mech_weapon() &&
+        dd_.sub_doc.system.profiles.length <= 1
+      )
+        return false;
       return !!(
         !view_only &&
         ((!p?.includes("system.loadout") &&

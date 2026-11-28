@@ -82,6 +82,16 @@ export class LancerMechSheet extends LancerActorSheet<EntryType.MECH> {
         "system.loadout.frame": drop.document.id,
       });
       await this.actor.loadoutHelper.resetMounts();
+      // A mech's first frame sets its maximums, so start it at full rather than at 0
+      if (!oldFrame) {
+        const sys = this.actor.system;
+        await this.actor.update({
+          "system.hp.value": sys.hp.max,
+          "system.structure.value": sys.structure.max,
+          "system.stress.value": sys.stress.max,
+          "system.repairs.value": sys.repairs.max,
+        });
+      }
     } else if (is_new && drop.type == "Item" && drop.document.is_mech_weapon()) {
       // If frame, weapon, put it in first available slot. Who cares if it fits
       let currMounts: SourceData.Mech["loadout"]["weapon_mounts"] = foundry.utils.duplicate(
@@ -177,10 +187,10 @@ export class LancerMechSheet extends LancerActorSheet<EntryType.MECH> {
     // Handle generic mount type
     for (let selection of Object.values(MountType)) {
       mount_options.push({
-        name: selection,
+        label: selection,
         icon: "",
-        callback: async (html: JQuery) => {
-          let mountPath = html[0].dataset.path ?? "";
+        onClick: async (_event: Event, target: HTMLElement) => {
+          let mountPath = target.dataset.path ?? "";
 
           // Get the current mount
           let mount = resolveDotpath(this.actor, mountPath) as Actor.OfType<"mech">["loadout"]["weapon_mounts"][0];
@@ -220,11 +230,11 @@ export class LancerMechSheet extends LancerActorSheet<EntryType.MECH> {
 
     // Add a bracing option
     mount_options.push({
-      name: "Superheavy Bracing",
+      label: "Superheavy Bracing",
       icon: "",
-      callback: async (html: JQuery) => {
+      onClick: async (_event: Event, target: HTMLElement) => {
         let cd = await this.getData();
-        let mountPath = html[0].dataset.path ?? "";
+        let mountPath = target.dataset.path ?? "";
 
         // Get the current mount
         let mount = resolveDotpath(cd, mountPath) as Actor.OfType<"mech">["loadout"]["weapon_mounts"][0];
@@ -241,7 +251,10 @@ export class LancerMechSheet extends LancerActorSheet<EntryType.MECH> {
       },
     });
 
-    new foundry.applications.ux.ContextMenu.implementation(html, ".mount-type-ctx-root", mount_options);
+    const root: HTMLElement = html instanceof HTMLElement ? html : html[0];
+    new foundry.applications.ux.ContextMenu.implementation(root, ".mount-type-ctx-root", mount_options, {
+      jQuery: false,
+    });
   }
 
   // Save ourselves repeat work by handling most events clicks actual operations here

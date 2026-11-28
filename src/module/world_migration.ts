@@ -55,6 +55,9 @@ function migrationProgress(count: number) {
  * Some changes aren't neatly handleable via DataModels,
  * such as changes to prototype tokens or flags.
  * Instead handle these via migrateWorld.
+ *
+ * A version threshold for a migration the fork adds must be a fork version such as "fork.3.1.3.2" (ADR-0003).
+ * Every fork version is newer than every upstream version, so an upstream-style threshold such as "3.2.0" never fires.
  */
 export async function migrateWorld() {
   const curr_version = game.settings.get(game.system.id, LANCER.setting_migration_version);
@@ -70,7 +73,7 @@ export async function migrateWorld() {
         This world is too old to migrate directly to Lancer ${game.system.version} and Foundry 13.
       </h4>
       <p>
-        Restore a backup of this world and <strong>use Foundry 12.343</strong> to migrate it first.
+        Restore a backup of this world and <strong>migrate to Foundry 12.343</strong> first.
       </p>`,
       buttons: [
         {
@@ -80,11 +83,11 @@ export async function migrateWorld() {
       ],
     }).render(true);
     ui.notifications?.error(
-      `This world is too old to migrate directly to Lancer ${game.system.version} and Foundry 13. Restore a backup of this world and use Foundry 12.343 to migrate it first.`,
+      `This world is too old to migrate directly to Lancer ${game.system.version} and Foundry 13. Restore a backup of this world and migrate to Foundry 12.343 first.`,
       { permanent: true }
     );
     console.error(
-      4`${lp} World is coming from 1.X. World needs to be migrated through intermediate Foundry versions first.`
+      `${lp} World is coming from 1.X. World needs to be migrated through intermediate Foundry versions first.`
     );
     return;
   }

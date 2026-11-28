@@ -6,15 +6,25 @@ import { buildCounterHeader, buildCounterHTML } from "../helpers/item";
 import { ref_params, resolve_ref_element } from "../helpers/refs";
 import { inc_if, resolveDotpath } from "../helpers/commons";
 import { LancerActor, type LancerMECH, type LancerPILOT } from "./lancer-actor";
-import type { LancerFRAME } from "../item/lancer-item";
-import { fetchPilotViaShareCode } from "../util/compcon";
+import { fetchV2PilotViaShareCode, fetchV3PilotViaShareCode } from "../util/compcon";
+import type { LancerFRAME, LancerTALENT } from "../item/lancer-item";
+import type { CounterData } from "../models/bits/counter";
 import { clicker_num_input } from "../helpers/actor";
 import type { ResolvedDropData } from "../helpers/dragdrop";
 import { EntryType } from "../enums";
 import type { PackedPilotData } from "../util/unpacking/packed-types";
 import { importCC } from "./import";
 
-const shareCodeMatcher = /^[A-Z0-9\d]{6}$/g;
+/**
+ * Get a Comp/Con share code from what the user entered: the code itself (12 characters for CCv3, 6 for CCv2),
+ * or a Comp/Con share link such as https://compcon.app/link/pilot/HN22DCDRUOCV/full/. Returns null if none.
+ */
+export function extractShareCode(input: string): string | null {
+  const text = input.trim();
+  const fromLink = /\/link\/pilot\/([A-Za-z0-9]+)/.exec(text)?.[1];
+  const code = (fromLink ?? text).toUpperCase();
+  return /^[A-Z0-9]{12}$/.test(code) || /^[A-Z0-9]{6}$/.test(code) ? code : null;
+}
 const COUNTER_MAX = 8;
 
 /**
@@ -64,32 +74,50 @@ export class LancerPilotSheet extends LancerActorSheet<EntryType.PILOT> {
 
       // Cloud download
       let download = html.find('.cloud-control[data-action*="download"]');
-      if (pilot.system.cloud_id) {
-        download.on("click", async ev => {
-          ev.stopPropagation();
+      download.on("click", async ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Read what's in the field now: the sheet may not have saved a just-typed code yet
+        const typed = String(html.find('input[name="system.cloud_id"]').val() ?? pilot.system.cloud_id ?? "");
+        if (!typed.trim())
+          return ui.notifications!.error("You must enter a Comp/Con pilot share code before downloading!");
+        const shareCode = extractShareCode(typed);
+        if (!shareCode) {
+          return ui.notifications!.error(
+            "That doesn't look like a Comp/Con share code. Paste the 12-character code or the Comp/Con share link."
+          );
+        }
+        if (shareCode !== pilot.system.cloud_id) await pilot.update({ "system.cloud_id": shareCode });
 
-          // Fetch data to sync
-          let raw_pilot_data = null;
-          if (pilot.system.cloud_id.match(shareCodeMatcher)) {
-            // pilot share codes
-            ui.notifications!.info("Importing character from share code...");
-            console.log(`Attempting import with share code: ${pilot.system.cloud_id}`);
-            try {
-              raw_pilot_data = await fetchPilotViaShareCode(pilot.system.cloud_id);
-            } catch (error) {
-              ui.notifications!.error("Error importing from share code. Share code may need to be refreshed.");
-              console.error(`Failed import with share code ${pilot.system.cloud_id}, error:`, error);
-              return;
-            }
-          } else {
-            ui.notifications!.error("Could not find character to import! No share code entered.");
+        // Fetch data to sync
+        let raw_pilot_data = null;
+        if (shareCode.length === 12) {
+          // pilot share codes
+          ui.notifications!.info("Importing character from V3 share code...");
+          console.log(`${lp} Attempting import with V3 share code: ${shareCode}`);
+          try {
+            raw_pilot_data = await fetchV3PilotViaShareCode(shareCode);
+          } catch (error) {
+            ui.notifications!.error("Error importing from V3 share code.");
+            console.error(`${lp} Failed import with V3 share code ${shareCode}, error:`, error);
             return;
           }
-          await importCC(this.actor as LancerPILOT, raw_pilot_data);
-        });
-      } else {
-        download.addClass("disabled-cloud");
-      }
+        } else {
+          // pilot share codes
+          ui.notifications!.info("Importing character from V2 share code...");
+          console.log(`${lp} Attempting import with V2 share code: ${shareCode}`);
+          try {
+            raw_pilot_data = await fetchV2PilotViaShareCode(shareCode);
+          } catch (error) {
+            ui.notifications!.error(
+              "Error importing from V2 share code. V2 share codes may no longer work, or this share code may need to be refreshed."
+            );
+            console.error(`${lp} Failed import with V2 share code ${shareCode}, error:`, error);
+            return;
+          }
+        }
+        await importCC(this.actor as LancerPILOT, raw_pilot_data);
+      });
 
       // JSON Import
       html.find<HTMLInputElement>("input#pilot-json-import").on("change", ev => this._onPilotJsonUpload(ev));
@@ -132,13 +160,15 @@ export class LancerPilotSheet extends LancerActorSheet<EntryType.PILOT> {
     console.log(`${lp} Pilot Data of selected JSON:`, pilotData);
 
     if (!pilotData) return;
-    ui.notifications!.info(`Starting import of ${pilotData.name}, Callsign ${pilotData.callsign}. Please wait.`);
-    console.log(`${lp} Starting import of ${pilotData.name}, Callsign ${pilotData.callsign}.`);
+    // CCv3 JSON exports wrap the pilot in { EXPORT_TYPE, data }
+    const { name, callsign } = (pilotData as any).data ?? pilotData;
+    ui.notifications!.info(`Starting import of ${name}, Callsign ${callsign}. Please wait.`);
+    console.log(`${lp} Starting import of ${name}, Callsign ${callsign}.`);
     console.log(`${lp} Parsed Pilot Data pack:`, pilotData);
 
     await importCC(this.actor as LancerPILOT, pilotData);
-    ui.notifications!.info(`Import of ${pilotData.name}, Callsign ${pilotData.callsign} complete.`);
-    console.log(`${lp} Import of ${pilotData.name}, Callsign ${pilotData.callsign} complete.`);
+    ui.notifications!.info(`Import of ${name}, Callsign ${callsign} complete.`);
+    console.log(`${lp} Import of ${name}, Callsign ${callsign} complete.`);
     this.render();
   }
 
@@ -215,7 +245,8 @@ export class LancerPilotSheet extends LancerActorSheet<EntryType.PILOT> {
         }
       } else if (drop.document.is_pilot_gear()) {
         // If new gear, try to equip to first empty slot / first post slot
-        for (let i = 0; i < loadout.gear.length || i <= 3; i++) {
+        // 3 base gear slots, plus 2 from an Extended Harness
+        for (let i = 0; i < loadout.gear.length || i <= 4; i++) {
           if (!loadout.gear[i]) {
             await pilot.update({
               [`system.loadout.gear.${i}`]: drop.document.id,
@@ -302,6 +333,33 @@ export function pilotCounters(pilot: LancerPILOT, _options: HelperOptions): stri
       }
     }
   }
+
+  // Counters granted by unlocked talent ranks. These live on the talent items; the counter handlers
+  // drill down through the itemTypes path to update them.
+  pilot.itemTypes.talent.forEach((talent, ti) => {
+    const ranks = (talent as LancerTALENT).system.ranks.slice(0, (talent as LancerTALENT).system.curr_rank);
+    ranks.forEach((rank, ri) => {
+      ((rank.counters ?? []) as CounterData[]).forEach((counter, ci) => {
+        if (counter.max == null) return;
+        const path = `itemTypes.talent.${ti}.system.ranks.${ri}.counters.${ci}`;
+        if (counter.max <= COUNTER_MAX) {
+          counter_detail = counter_detail.concat(buildCounterHTML(counter, path, { noContextMenu: true }));
+        } else {
+          // Too many hexes to draw: show the value, with a hidden hex carrying the path for the +/- buttons
+          counter_detail = counter_detail.concat(`
+          <div class="card clipped-bot counter-wrapper" data-path="${path}">
+            ${buildCounterHeader(counter, path, { noContextMenu: true })}
+            <div class="flexrow flex-center no-wrap">
+              <button class="clicker-minus-button hex" type="button">‒</button>
+              <i class="counter-hex" style="display: none" data-available="true" data-path="${path}"></i>
+              <span class="counter-value">${counter.value} / ${counter.max}</span>
+              <button class="clicker-plus-button hex" type="button">+</button>
+            </div>
+          </div>`);
+        }
+      });
+    });
+  });
 
   return `
   <div class="card clipped double">

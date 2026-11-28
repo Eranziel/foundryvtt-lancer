@@ -265,7 +265,6 @@ export class LancerActiveEffect<
           changes,
         });
       } else {
-        existingStatus.img = existingStatus.img || existingStatus.icon;
         existingStatus.img = overwrite ? status.img || existingStatus.img : existingStatus.img || status.img;
         existingStatus.name = overwrite ? status.name || existingStatus.name : existingStatus.name || status.name;
         if (status.system.effects) {
@@ -294,30 +293,101 @@ export class LancerActiveEffect<
   }
 }
 
-// To support more effects, we add several effect types.
-export const AE_MODE_SET_JSON = 11 as CONST.ACTIVE_EFFECT_MODES;
+// Our out-of-range numeric append mode, from before v14 replaced numeric modes with string types.
+// Nothing in the system emits it any more -- weapon bonuses travel as the registered
+// "lancer.weaponBonus" change type below -- but it is exported, so the hook keeps honoring it for a
+// module that still does. Its counterpart AE_MODE_SET_JSON (11) is gone: nothing ever emitted it,
+// here or in any installed module.
 export const AE_MODE_APPEND_JSON = 12 as CONST.ACTIVE_EFFECT_MODES;
 
+// Keys we append JSON-encoded values onto via a custom change.
+export const JSON_APPEND_KEYS = new Set(["system.bonuses.weapon_bonuses"]);
+
+// Our own v14-native change type for weapon bonuses. convertBonus emits changes carrying this type;
+// registerLancerChangeTypes (below) registers a handler for it into CONFIG.ActiveEffect.changeTypes
+// at init, so ActiveEffect.applyChange dispatches straight to that handler. This replaces the older
+// approach of emitting a bare "custom" change and matching it by key in the hook.
+export const LANCER_WEAPON_BONUS_CHANGE = "lancer.weaponBonus";
+
 const _json_cache = {} as Record<string, any>;
+
+// Decode a JSON-append change value into a fresh copy. v14 resolves change values before handing
+// them over, so what we stringified on the way in can arrive already parsed -- only decode when it
+// is still a string, and cache that parse for the next actor carrying the same bonus. The copy is
+// required because the value lands in an actor's prepared data; two actors sharing one bonus would
+// otherwise end up sharing one object.
+function resolveJsonAppendValue(raw: unknown): any {
+  const source = typeof raw === "string" ? (_json_cache[raw] ??= JSON.parse(raw)) : raw;
+  return foundry.utils.deepClone(source);
+}
+
 Hooks.on("applyActiveEffect", function (actor, change) {
-  if (change.mode == AE_MODE_SET_JSON || change.mode == AE_MODE_APPEND_JSON) {
-    try {
-      let parsed_delta = _json_cache[change.value] ?? JSON.parse(change.value);
-      _json_cache[change.value] = parsed_delta;
-      // Ok, now set it to wherever it was labeled
-      if (change.mode == AE_MODE_SET_JSON) {
-        foundry.utils.setProperty(actor, change.key, parsed_delta);
-      } else if (change.mode == AE_MODE_APPEND_JSON) {
-        const items = foundry.utils.getProperty(actor, change.key) as unknown[];
-        items.push(parsed_delta);
-      }
-    } catch (e) {
-      // Nothing to do really, except log it
-      console.warn(e);
-      console.warn(`JSON effect parse failed, ${change.value}`);
-    }
+  // Back-compat path only: our own weapon bonuses now use the registered "lancer.weaponBonus" type
+  // and are dispatched by core straight to its handler, never reaching this hook. What still lands
+  // here is a module emitting the exported numeric modes (11/12). v14 swapped numeric modes for
+  // string types, so it never arrives untyped: the migration rewrites `mode: N` to `type:
+  // "custom.N"` (and keeps mode: N alongside). Recover the numeric mode from the "custom.N" suffix
+  // -- this matches the migrated change and avoids reading the deprecated `mode` field. Fall back
+  // to a bare mode only for a truly untyped change, which no v14 core path produces.
+  const changeType = (change as { type?: string }).type;
+  const suffix =
+    typeof changeType === "string" && changeType.startsWith("custom.") ? Number(changeType.slice("custom.".length)) : NaN;
+  const legacyMode = !Number.isNaN(suffix)
+    ? suffix
+    : changeType === undefined
+      ? (change as { mode?: number }).mode
+      : undefined;
+  // A change carrying our own type should have been dispatched to the registered handler and never
+  // arrive here. If it does, registration did not take effect (init ordering, or CHANGE_TYPES was
+  // already memoized). Apply it anyway so bonuses do not silently vanish, but say so out loud --
+  // silent loss is exactly the failure mode this whole path keeps producing.
+  const isStrandedOwnType = changeType === LANCER_WEAPON_BONUS_CHANGE;
+  if (isStrandedOwnType) {
+    console.warn(
+      `Lancer: ${LANCER_WEAPON_BONUS_CHANGE} reached the applyActiveEffect hook, so its change type is not registered. ` +
+        `Falling back to the legacy append path.`
+    );
+  }
+  const isAppend =
+    legacyMode == AE_MODE_APPEND_JSON ||
+    isStrandedOwnType ||
+    (changeType === "custom" && JSON_APPEND_KEYS.has(change.key));
+  if (!isAppend) return;
+  try {
+    const items = foundry.utils.getProperty(actor, change.key) as unknown[];
+    items.push(resolveJsonAppendValue(change.value));
+  } catch (e) {
+    // Nothing to do really, except log it
+    console.warn(e);
+    console.warn(`JSON effect parse failed, ${change.value}`);
   }
 });
+
+// Register Lancer's own ActiveEffect change types. Must run at init: CONFIG.ActiveEffect.changeTypes
+// feeds ActiveEffect.CHANGE_TYPES, which memoizes on the first effect application, so a later
+// registration is silently ignored.
+export function registerLancerChangeTypes() {
+  const changeTypes = (CONFIG.ActiveEffect as { changeTypes?: Record<string, any> }).changeTypes;
+  if (!changeTypes) return;
+  changeTypes[LANCER_WEAPON_BONUS_CHANGE] = {
+    label: "lancer.effect.changeType.weaponBonus",
+    defaultPriority: 50,
+    // applyChange invokes this for its side effect (the return value is ignored) and expects it to
+    // honor modifyTarget, exactly as core's applyChangeField does. We append the decoded bonus onto
+    // system.bonuses.weapon_bonuses -- a free-form array with no schema field of its own, which is
+    // why the "custom" form had to fall through to the applyActiveEffect hook before.
+    handler(targetDoc: any, change: any, _field: unknown, _replacementData: unknown, modifyTarget = true) {
+      if (!modifyTarget) return;
+      try {
+        const items = foundry.utils.getProperty(targetDoc, change.key) as unknown[];
+        if (Array.isArray(items)) items.push(resolveJsonAppendValue(change.value));
+      } catch (e) {
+        console.warn(e);
+        console.warn(`Lancer weapon-bonus change failed, ${change.value}`);
+      }
+    },
+  };
+}
 
 declare module "fvtt-types/configuration" {
   interface DocumentClassConfig {
@@ -342,9 +412,6 @@ declare module "fvtt-types/configuration" {
         // When we propagate an effect, the origin becomes the parent actor.
         // This field maintains the true original
         deep_origin?: string | null;
-
-        // If this is a status, effect, or condition - whichever of those it is
-        status_type?: "status" | "effect" | "condition";
       };
     };
   }

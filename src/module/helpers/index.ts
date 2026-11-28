@@ -91,8 +91,8 @@ import {
   item_edit_checkboxes_object,
 } from "./item-editors";
 import { effect_categories_view, effect_view } from "./effects";
-import { compactTagListHBS, itemEditTags } from "./tags";
-import { actionTypeSelector } from "./npc";
+import { compactTagList, compactTagListHBS, itemEditTags } from "./tags";
+import { actionTypeSelector, npcScanSystemView, npcScanTechAttackView, npcScanWeaponView } from "./npc";
 import { attackTarget, damageTarget, miniProfile } from "./chat";
 
 export function registerHandlebarsHelpers() {
@@ -119,6 +119,16 @@ export function registerHandlebarsHelpers() {
   Handlebars.registerHelper("rp", function (path: string, options: HelperOptions) {
     return resolveHelperDotpath(options, path);
   });
+
+  // select, marks the <option> matching the given value as selected. Foundry v14 removed its core
+  // {{#select}} block helper, which our frame, NPC feature and combat tracker config templates use.
+  if (!Handlebars.helpers.select) {
+    Handlebars.registerHelper("select", function (this: any, selected: unknown, options: HelperOptions) {
+      const value = Handlebars.escapeExpression(String(selected ?? "")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rgx = new RegExp(` value=["']${value}["']`);
+      return options.fn(this).replace(rgx, "$& selected");
+    });
+  }
 
   // get-set, to resolve situations wherein we read and write to the same path via "value" and "name" element properties
   Handlebars.registerHelper("getset", function (path: string, options: HelperOptions) {
@@ -288,6 +298,7 @@ export function registerHandlebarsHelpers() {
   // ------------------------------------------------------------------------
   // Tags
   Handlebars.registerHelper("tag-list", compactTagListHBS);
+  Handlebars.registerHelper("standalone-tag-list", compactTagList);
   Handlebars.registerHelper("item-edit-arrayed-tags", itemEditTags);
 
   // ------------------------------------------------------------------------
@@ -364,6 +375,11 @@ export function registerHandlebarsHelpers() {
   Handlebars.registerHelper("npc-feat-preview", npcFeatureView);
   Handlebars.registerHelper("ref-npc-class", npcClassRefView);
   Handlebars.registerHelper("ref-npc-template", npcTemplateRefView);
+
+  // NPC scan components
+  Handlebars.registerHelper("scan-weapon-view", npcScanWeaponView);
+  Handlebars.registerHelper("scan-tech-attack-view", npcScanTechAttackView);
+  Handlebars.registerHelper("scan-system-view", npcScanSystemView);
 
   // Stat rollers
 
