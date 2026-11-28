@@ -820,15 +820,17 @@ async function printUpdateMessage() {
 }
 
 function addSettingsButtons(_app: foundry.applications.sidebar.tabs.Settings, html: HTMLElement) {
-  const lancerHeader = $(`<h2>LANCER</h2>
-            <div id="settings-lancer"></div>`);
+  // v14 sidebar groups buttons into <section>s; #settings-game is gone
+  const lancerSection = $(`<section class="lancer flexcol">
+            <h4 class="divider">LANCER</h4>
+        </section>`);
 
-  const faqButton = $(`<button id="triggler-form" data-action="triggler">
-            <i class="fas fa-robot"></i>LANCER Help
+  const faqButton = $(`<button type="button" id="triggler-form">
+            <i class="fas fa-robot" inert></i> LANCER Help
         </button>`);
 
-  $(html).find("#settings-game").after(lancerHeader);
-  $(html).find("#settings-lancer").append(faqButton);
+  lancerSection.append(faqButton);
+  $(html).find("section.settings").after(lancerSection);
 
   faqButton.on("click", async () => {
     let helpContent = await foundry.applications.handlebars.renderTemplate(
