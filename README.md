@@ -2,6 +2,13 @@
 
 A Foundry VTT system for the [Lancer RPG](https://massif-press.itch.io/corebook-pdf) by [Massif Press](https://massif-press.itch.io/).
 
+> **Unofficial Foundry v14 fork.** This branch ports Lancer to Foundry VTT v14. It is not affiliated with or supported
+> by the upstream project ([Eranziel/foundryvtt-lancer](https://github.com/Eranziel/foundryvtt-lancer)); please do not
+> report issues with it there. It builds on v14 work by binarydesu, Cassidy Prather, ArkaneXIV, jhin and BoltsJ, much of
+> it written with AI assistance.
+>
+> Manifest URL: `https://github.com/Maselkov/foundryvtt-lancer/releases/latest/download/system.json`
+
 ## Attribution and Acknowledgements
 
 This project incorporates several resources and open source software (either in part or in whole). Without these, this project would be much poorer, and might not even exist in the first place. A huge thank you to all those who use their time and skills to enrich the world with their creations!
