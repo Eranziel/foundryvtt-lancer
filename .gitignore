@@ -19,3 +19,8 @@ foundry.js
 
 # foundryvtt-cli
 fvttrc.yml
+
+# Smoke test harness: Foundry credentials and throwaway data
+tests/smoke/.env
+tests/smoke/data/
+tests/smoke/results/

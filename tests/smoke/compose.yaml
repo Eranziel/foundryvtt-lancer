@@ -1,0 +1,28 @@
+# Throwaway Foundry VTT server for the Lancer smoke tests.
+#
+# Local only: the port is published on 127.0.0.1, so nothing outside this machine can reach it.
+# Credentials come from tests/smoke/.env (FOUNDRY_USERNAME / FOUNDRY_PASSWORD), which is gitignored.
+# tests/smoke/data/ keeps the download cache and the license between runs; the smoke world is
+# recreated on every run. The built system (dist/) is mounted read-only as the Lancer system.
+name: lancer-smoke
+
+services:
+  foundry:
+    image: ghcr.io/felddy/foundryvtt:${SMOKE_FOUNDRY_VERSION:-14.370}
+    # Foundry binds its license to the hostname, so keep this stable
+    hostname: lancer-smoke
+    env_file: .env
+    environment:
+      FOUNDRY_VERSION: ${SMOKE_FOUNDRY_VERSION:-14.370}
+      # Local test-only admin key for the setup screen
+      FOUNDRY_ADMIN_KEY: lancer-smoke-admin
+      FOUNDRY_TELEMETRY: "false"
+      FOUNDRY_IP_DISCOVERY: "false"
+      FOUNDRY_UPNP: "false"
+      CONTAINER_CACHE: /data/container_cache
+      CONTAINER_CACHE_SIZE: "2"
+    ports:
+      - "127.0.0.1:${SMOKE_PORT:-30100}:30000"
+    volumes:
+      - ./data:/data
+      - ../../dist:/data/Data/systems/lancer:ro

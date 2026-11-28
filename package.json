@@ -19,12 +19,14 @@
     "prepare": "husky install",
     "serve": "vite",
     "version": "./scripts/version.mjs && git add src/system.json",
-    "watch": "vite build --watch"
+    "watch": "vite build --watch",
+    "smoke": "node tests/smoke/run.mjs"
   },
   "author": "",
   "license": "",
   "devDependencies": {
     "@foundryvtt/foundryvtt-cli": "^3.0.3",
+    "@playwright/test": "^1.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^24.0.1",
