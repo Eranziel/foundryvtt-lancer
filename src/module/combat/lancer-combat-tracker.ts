@@ -111,7 +111,8 @@ export class LancerCombatTracker extends foundry.applications.sidebar.tabs.Comba
 
   protected _getEntryContextOptions(): ContextMenu.Entry<HTMLElement>[] {
     const getCombatant = (li: HTMLElement) => this.viewed?.combatants.get(li.dataset.combatantId!);
-    const m: ContextMenu.Entry<HTMLElement>[] = [
+    // fvtt-types predates v14's ContextMenu entry label/onClick
+    const m: any[] = [
       {
         label: "LANCERINITIATIVE.AddActivation",
         icon: '<i class="fas fa-plus"></i>',

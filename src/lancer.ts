@@ -126,7 +126,9 @@ Hooks.once("init", () => {
 
   // Lancer areas are measured in grid spaces. Foundry v14 replaced the core.gridTemplates setting
   // (which Lancer defaulted to true) with this template-mode configuration for Regions.
-  (CONFIG.Region as any).templateModeConfig.gridBased = true;
+  const templateModeConfig = (CONFIG.Region as any).templateModeConfig;
+  if (templateModeConfig) templateModeConfig.gridBased = true;
+  else console.warn("LANCER | CONFIG.Region.templateModeConfig missing; attack areas may not be grid-based");
 
   // Add this schema for each document type.
   // game.documentTypes.Item.forEach(type => CONFIG.Item.dataModels[type] = MyItemModel);
@@ -516,7 +518,11 @@ Hooks.on("renderCombatTrackerConfig", extendCombatTrackerConfig);
 
 // Disable token vision and fog exploration by default in scene config
 Hooks.on("preCreateScene", scene => {
-  scene.updateSource({ tokenVision: false, "fog.mode": CONST.FOG_EXPLORATION_MODES.DISABLED });
+  // v14 replaced the fog.exploration boolean with fog.mode; fall back if the constant is absent
+  const fogModes = (CONST as any).FOG_EXPLORATION_MODES;
+  scene.updateSource(
+    fogModes ? { tokenVision: false, "fog.mode": fogModes.DISABLED } : { tokenVision: false, "fog.exploration": false }
+  );
 });
 
 Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
