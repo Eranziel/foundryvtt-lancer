@@ -56,7 +56,16 @@ export async function createChatMessageStep(
     flags: flags ? { lancer: flags } : undefined,
   };
 
-  const rollMode = game.settings.get("core", "rollMode");
+  // v14 moved the chat visibility selector to the core.messageMode setting; core.rollMode now reads
+  // null, which silently made every card public. Prefer the new setting and keep the old as fallback.
+  const settings = game.settings as unknown as { get(namespace: string, key: string): unknown };
+  let rollMode: unknown = null;
+  try {
+    rollMode = settings.get("core", "messageMode");
+  } catch {
+    // Not registered before v14
+  }
+  rollMode ??= game.settings.get("core", "rollMode");
   // v14 replaced the legacy CONST.DICE_ROLL_MODES values ("blindroll", "gmroll", ...) with the
   // CONFIG.ChatMessage.modes keys ("blind", "gm", ...). The core setting still hands back the
   // legacy form, so normalize to the v14 key up front. Accept both spellings either way.
@@ -89,7 +98,7 @@ export async function createChatMessageStep(
   if (modeKey && applyMode) {
     applyMode.call(ChatMessage, chat_data, modeKey);
   } else {
-    ChatMessage.applyRollMode(chat_data, rollMode);
+    ChatMessage.applyRollMode(chat_data, rollMode as any);
   }
 
   if (!rolls) delete chat_data.rolls;
