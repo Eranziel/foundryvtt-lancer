@@ -402,6 +402,7 @@ test.describe
         const actor = g.game.combat.combatants.find((c: any) => c.actorId === id).actor;
         const card = g.game.messages.contents.findLast((m: any) => m.content.includes("meltdownDamage"));
         return {
+          name: actor.name as string,
           timer: actor.system.meltdown_timer ?? null,
           structure: actor.system.structure.value,
           hp: actor.system.hp.value,
@@ -409,7 +410,8 @@ test.describe
         };
       }, foe);
       expect(state).toMatchObject({ timer: null, structure: 0, hp: 0 });
-      expect(state.card.toUpperCase()).toContain("REACTOR MELTDOWN: COND FOE");
+      // Which of the two actors got which name depends on creation order, so read it
+      expect(state.card.toUpperCase()).toContain(`REACTOR MELTDOWN: ${state.name.toUpperCase()}`);
       expect(state.card).toContain("BURST 2");
     });
 
@@ -428,7 +430,7 @@ test.describe
         document.querySelector<HTMLElement>(`[data-message-id="${id}"] [data-flow-type="meltdownDamage"]`)!.click();
       });
       // The damage HUD opens with everything in the burst targeted
-      await confirmHud(gm, "Cond Foe");
+      await confirmHud(gm, await gm.evaluate(id => (globalThis as any).game.actors.get(id).name, foe));
       await gm.waitForFunction(n => (globalThis as any).game.messages.size > n, before, { timeout: 15_000 });
       const card = await gm.evaluate(() =>
         (globalThis as any).game.messages.contents
@@ -437,7 +439,7 @@ test.describe
           .replace(/\s+/g, " ")
       );
       expect(card).toContain("Reactor Meltdown");
-      expect(card).toContain("Cond Ally");
+      expect(card).toContain(await gm.evaluate(id => (globalThis as any).game.actors.get(id).name, ally));
     });
 
     test("a check without an outcome changes nothing", async ({ gm, log }) => {

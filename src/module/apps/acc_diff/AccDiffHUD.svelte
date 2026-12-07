@@ -17,6 +17,7 @@
   import AccDiffInput from "./AccDiffInput.svelte";
   import { type AccDiffHudData } from "./data.svelte";
   import { tokenDocFromUuidSync } from "../../util/misc";
+  import { attackReach, checkTargets } from "../../canvas/range-check";
 
   /* ===== PROPS ===== */
 
@@ -37,6 +38,8 @@
 
   const dispatch = createEventDispatcher();
   let submitted = $state(false);
+  // Bumped when tokens move or targets change, so the range checks are redone
+  let rangeTick = $state(0);
   const hookCallbacks: Record<string, number> = {};
 
   /* ===== DERIVED VALUES ===== */
@@ -53,6 +56,10 @@
   const ranges = $derived(lancerItem ? findRanges() : null);
   const useCover = $derived(!(isTech() || (isMelee() && !weapon.thrown)));
   const flatTotal = $derived(kind === "attack" ? base.grit + base.flatBonus : 0);
+  const rangeWarnings = $derived.by(() => {
+    rangeTick;
+    return findRangeWarnings();
+  });
 
   const accWeaponPlugins = $derived(Object.values(weapon.plugins).filter(plugin => plugin.category === "acc"));
   const diffWeaponPlugins = $derived(Object.values(weapon.plugins).filter(plugin => plugin.category === "diff"));
@@ -115,6 +122,7 @@
   }
 
   function updateTargets() {
+    rangeTick++;
     if (!data) return;
     data.replaceTargets(Array.from(game!.user!.targets).map(t => t.document.uuid));
   }
@@ -226,6 +234,47 @@
   function flatSign(val: number) {
     if (val > 0) return "+";
     return "";
+  }
+
+  /**
+   * Targets that are out of the attack's reach or out of line of sight. Only a warning: the roll
+   * goes ahead either way, since the GM may know better (a talent, a house rule, a hidden wall).
+   */
+  function findRangeWarnings(): { targetUuid: string; text: string }[] {
+    if (kind !== "attack" || !canvas?.ready) return [];
+    const actor = lancerActor ?? (lancerItem?.actor as typeof lancerActor);
+    // An unlinked NPC attacks from its own token; a world actor with several tokens from the controlled one
+    const tokens_ = (actor?.getActiveTokens(false) ?? []) as Token[];
+    const attacker = tokens_.find(t => t.controlled) ?? tokens_[0];
+    if (!attacker) return [];
+    const tech = isTech();
+    const reach = attackReach(lancerItem, actor, { tech, melee: isMelee(), thrown: !!weapon.thrown });
+    // Seeking and Arcing attacks don't need line of sight
+    const arcing = (lancerItem?.getTags?.() ?? []).some((t: { lid: string }) => t.lid === "tg_arcing");
+    const needsSight = !weapon.seeking && !arcing;
+    const tokens = targets
+      .map(t => tokenDocFromUuidSync(t.targetUuid, { strict: false })?.object)
+      .filter((t): t is NonNullable<typeof t> => !!t);
+    const warnings: { targetUuid: string; text: string }[] = [];
+    for (const check of checkTargets(attacker, tokens as any, reach, needsSight)) {
+      if (check.outOfRange) {
+        warnings.push({
+          targetUuid: check.targetUuid,
+          text: game.i18n.format("lancer.rangeCheck.outOfRange", {
+            name: check.name,
+            distance: String(check.distance),
+            reach: String(check.reach),
+          }),
+        });
+      }
+      if (check.noSight) {
+        warnings.push({
+          targetUuid: check.targetUuid,
+          text: game.i18n.format("lancer.rangeCheck.noSight", { name: check.name }),
+        });
+      }
+    }
+    return warnings;
   }
 
   function findProfile() {
@@ -528,6 +577,16 @@
       </div>
     </div>
   </div>
+  {#if rangeWarnings.length}
+    <div class="accdiff-range-warnings" transition:slide|global>
+      {#each rangeWarnings as warning}
+        <div class="accdiff-range-warning">
+          <i class="fas fa-triangle-exclamation"></i>
+          {warning.text}
+        </div>
+      {/each}
+    </div>
+  {/if}
   <div class="lancer-hud-buttons flexrow">
     <button
       class="lancer-button lancer-secondary dialog-button submit default"
@@ -556,6 +615,16 @@
 <style lang="scss">
   @layer lancer {
     @layer applications {
+      #accdiff-hud :global(.accdiff-range-warnings) {
+        margin: 4px 0;
+        padding: 4px 8px;
+        border-left: 3px solid var(--danger-color, #b5402f);
+        background: color-mix(in srgb, var(--danger-color, #b5402f) 12%, transparent);
+      }
+      #accdiff-hud :global(.accdiff-range-warning) {
+        font-size: 0.9em;
+      }
+
       #accdiff-hud :global(.accdiff-grid) {
         display: flex;
         justify-content: space-between;

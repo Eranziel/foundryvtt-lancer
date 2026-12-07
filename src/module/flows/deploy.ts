@@ -1,6 +1,8 @@
 import type { LancerActor, LancerDEPLOYABLE } from "../actor/lancer-actor";
 import { LANCER } from "../config";
 import type { LancerItem } from "../item/lancer-item";
+import { DeployableType } from "../enums";
+import { sensorRange } from "../canvas/range-check";
 
 const lp = LANCER.log_prefix;
 
@@ -40,6 +42,68 @@ function deployerToken(dep: LancerDEPLOYABLE, scene: Scene): TokenDocument | nul
   return (scene.tokens.find(t => t.actor === owner || t.actorId === owner.id) as TokenDocument | undefined) ?? null;
 }
 
+/** Sentences of the granting item's (or deployable's) text that say where it goes. */
+function placementText(dep: LancerDEPLOYABLE): string[] {
+  const item = grantingItem(dep);
+  const sys = (item?.system ?? {}) as any;
+  const texts = [
+    sys.effect,
+    sys.description,
+    ...(sys.actions ?? []).map((a: { detail?: string }) => a.detail),
+    sys.core_system?.active_effect,
+    sys.core_system?.passive_effect,
+    ...(sys.traits ?? []).map((t: { description?: string }) => t.description),
+    dep.system.detail,
+  ];
+  return texts
+    .filter((t): t is string => typeof t === "string" && !!t)
+    .flatMap(t => t.replace(/<[^>]+>/g, " ").split(/(?<=[.;:])\s+/))
+    .filter(s => /\b(deploy|place|plant|lay|set up)/i.test(s));
+}
+
+/**
+ * How far from its deployer a deployable may be placed, in spaces, or null for anywhere.
+ *
+ * The system's own text wins ("deploy ... within Sensors", "within Range 5", "adjacent"); otherwise
+ * the tag rules: Drones go "within Sensors and line of sight", Mines and other Deployables "in an
+ * adjacent, free and valid space".
+ */
+export function deployRange(dep: LancerDEPLOYABLE): number | null {
+  const owner = deployableOwner(dep);
+  for (const sentence of placementText(dep)) {
+    if (/within\s+(?:line of sight and\s+)?sensors/i.test(sentence)) return sensorRange(owner);
+    const range = sentence.match(/within\s+range\s+(\d+)/i) ?? sentence.match(/within\s+(\d+)\s+spaces?/i);
+    if (range) return Number(range[1]);
+    if (/\badjacent\b/i.test(sentence)) return 1;
+  }
+  if (dep.system.type === DeployableType.Drone) return sensorRange(owner);
+  return 1;
+}
+
+/** Grid key for an offset. */
+const cellKey = (o: { i: number; j: number }) => `${o.i},${o.j}`;
+
+/**
+ * The grid spaces within `range` of the deployer's token, not counting the spaces it stands in.
+ * Measured the same way attack ranges are (Lancer's computeRange): from the nearest occupied space.
+ */
+function spacesInRange(origin: TokenDocument, range: number): { i: number; j: number }[] {
+  const grid = canvas.grid!;
+  const occupied = (origin as any).getOccupiedGridSpaceOffsets() as { i: number; j: number }[];
+  const own = new Set(occupied.map(cellKey));
+  const is = occupied.map(o => o.i);
+  const js = occupied.map(o => o.j);
+  const cells: { i: number; j: number }[] = [];
+  for (let i = Math.min(...is) - range - 1; i <= Math.max(...is) + range + 1; i++) {
+    for (let j = Math.min(...js) - range - 1; j <= Math.max(...js) + range + 1; j++) {
+      if (own.has(cellKey({ i, j }))) continue;
+      const d = Math.min(...occupied.map(o => grid.measurePath([o, { i, j }], {}).spaces));
+      if (d <= range) cells.push({ i, j });
+    }
+  }
+  return cells;
+}
+
 /** Tokens of this deployable on a scene. */
 export function deployedTokens(dep: LancerDEPLOYABLE, scene: Scene | null | undefined): TokenDocument[] {
   const baseId = dep.isToken ? dep.token?.actorId : dep.id;
@@ -66,6 +130,38 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
 
   const container = new PIXI.Container();
   canvas.tokens!.preview!.addChild(container);
+
+  // Shade where it may go. Clicking outside warns instead of placing; Shift-click places anyway.
+  const origin = deployerToken(dep, scene);
+  const range = origin ? deployRange(dep) : null;
+  let inRange: (p: Point) => boolean = () => true;
+  if (origin && range !== null) {
+    const area = new PIXI.Graphics();
+    area.name = "deploy-range";
+    if (grid.isGridless) {
+      const center = (origin as any).object.center as Point;
+      const radius = (range + (origin.width! + doc.width) / 2) * grid.size;
+      area.lineStyle(2, 0x3399ff, 0.6).beginFill(0x3399ff, 0.12).drawCircle(center.x, center.y, radius).endFill();
+      inRange = p => {
+        const c = { x: p.x + width / 2, y: p.y + height / 2 };
+        return Math.hypot(c.x - center.x, c.y - center.y) <= radius;
+      };
+    } else {
+      const cells = spacesInRange(origin, range);
+      const allowed = new Set(cells.map(cellKey));
+      area.beginFill(0x3399ff, 0.18);
+      for (const cell of cells) {
+        const vertices = canvas.grid!.getVertices(cell) as Point[];
+        area.drawPolygon(vertices.flatMap(v => [v.x, v.y]));
+      }
+      area.endFill();
+      inRange = p =>
+        ((doc.getOccupiedGridSpaceOffsets({ x: p.x, y: p.y }) as { i: number; j: number }[]) ?? []).some(o =>
+          allowed.has(cellKey(o))
+        );
+    }
+    container.addChild(area);
+  }
   const ghost = (): PIXI.Sprite => {
     const sprite = new PIXI.Sprite(texture as any);
     sprite.width = width;
@@ -85,6 +181,9 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
   };
 
   ui.notifications?.info(game.i18n.format("lancer.deploy.placeHint", { name: dep.name ?? "", count: String(count) }));
+  if (range !== null) {
+    ui.notifications?.info(game.i18n.format("lancer.deploy.rangeHint", { range: String(range) }));
+  }
   return new Promise(resolve => {
     const finish = (result: Point[] | null) => {
       view.removeEventListener("pointermove", onMove);
@@ -95,8 +194,9 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
       resolve(result);
     };
     const onMove = (e: PointerEvent) => {
-      const { x, y } = snap(e);
-      cursor.position.set(x, y);
+      const point = snap(e);
+      cursor.position.set(point.x, point.y);
+      cursor.tint = inRange(point) || e.shiftKey ? 0xffffff : 0xff5555;
     };
     const onDown = (e: PointerEvent) => {
       // Keep the canvas from also treating the click as a selection or drag
@@ -106,6 +206,11 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
       if (e.button !== 0) return;
       const point = snap(e);
       cursor.position.set(point.x, point.y);
+      if (!inRange(point) && !e.shiftKey) {
+        ui.notifications?.warn(game.i18n.format("lancer.deploy.outOfRange", { range: String(range) }));
+        return;
+      }
+      cursor.tint = 0xffffff;
       placed.push(point);
       if (placed.length >= count) return finish(placed);
       cursor = ghost();

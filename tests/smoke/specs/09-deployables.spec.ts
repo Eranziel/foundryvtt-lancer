@@ -26,18 +26,29 @@ async function actionResult(gm: Page): Promise<boolean> {
 }
 
 /** Wait for the placement ghost, then click each scene point (moving there first). */
-async function placeAt(gm: Page, points: { x: number; y: number }[]) {
+async function placeAt(gm: Page, points: { x: number; y: number }[], shiftKey = false) {
   await gm.waitForFunction(() => (globalThis as any).canvas.tokens.preview.children.length > 0);
-  await gm.evaluate(points => {
-    const g = globalThis as any;
-    const view = g.canvas.app.view as HTMLCanvasElement;
-    for (const p of points) {
-      const { x, y } = g.canvas.clientCoordinatesFromCanvas(p);
-      const init = { clientX: x, clientY: y, bubbles: true, cancelable: true, pointerId: 1, isPrimary: true };
-      view.dispatchEvent(new PointerEvent("pointermove", init));
-      view.dispatchEvent(new PointerEvent("pointerdown", { ...init, button: 0, buttons: 1 }));
-    }
-  }, points);
+  await gm.evaluate(
+    ({ points, shiftKey }) => {
+      const g = globalThis as any;
+      const view = g.canvas.app.view as HTMLCanvasElement;
+      for (const p of points) {
+        const { x, y } = g.canvas.clientCoordinatesFromCanvas(p);
+        const init = {
+          clientX: x,
+          clientY: y,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          isPrimary: true,
+        };
+        view.dispatchEvent(new PointerEvent("pointermove", init));
+        view.dispatchEvent(new PointerEvent("pointerdown", { ...init, button: 0, buttons: 1 }));
+      }
+    },
+    { points, shiftKey }
+  );
 }
 
 async function deployed(gm: Page, depId: string) {
@@ -98,6 +109,7 @@ test.describe
             redeploy: "Quick",
             recall: "Quick",
             stats: { hp: "5 + @grit", size: 0.5 },
+            detail: "Deploy it within Range 20.",
           },
         });
         const scene = await g.getDocumentClass("Scene").create({
@@ -196,5 +208,44 @@ test.describe
       await startAction(gm, dep, "activation");
       expect(await actionResult(gm)).toBe(false);
       expect(await deployed(gm, dep)).toHaveLength(2);
+    });
+
+    test("placement is limited to the deploy range, unless shift-clicked", async ({ gm, log }) => {
+      await gm.evaluate(
+        async ({ depId, mechId }) => {
+          const g = globalThis as any;
+          const dep = g.game.actors.get(depId);
+          await dep.update({ "system.instances": 1, "system.detail": "Deploy it within Range 2." });
+          const rack = g.game.actors.get(mechId).items.find((i: any) => i.name === "Drone Rack");
+          await rack.update({ "system.uses.value": 2 });
+        },
+        { depId: dep, mechId: mech }
+      );
+      const before = (await deployed(gm, dep)).length;
+      await startAction(gm, dep, "activation");
+      await placeAt(gm, []);
+      // The shaded area: the spaces within 2 of the mech (at 3,3), not counting its own
+      const shaded = await gm.evaluate(() => {
+        const g = globalThis as any;
+        const area = g.canvas.tokens.preview.children
+          .flatMap((c: any) => c.children ?? [])
+          .find((c: any) => c.name === "deploy-range");
+        return !!area;
+      });
+      expect(shaded).toBe(true);
+      // 6 spaces away: refused, and placement goes on
+      await placeAt(gm, [{ x: 950, y: 350 }]);
+      expect(await deployed(gm, dep)).toHaveLength(before);
+      // 2 spaces away: placed
+      await placeAt(gm, [{ x: 550, y: 350 }]);
+      expect(await actionResult(gm)).toBe(true);
+      const tokens = await deployed(gm, dep);
+      expect(tokens).toHaveLength(before + 1);
+      expect(tokens.at(-1)).toMatchObject({ x: 500, y: 300 });
+      // Shift-click places outside the range
+      await startAction(gm, dep, "activation");
+      await placeAt(gm, [{ x: 1250, y: 850 }], true);
+      expect(await actionResult(gm)).toBe(true);
+      expect((await deployed(gm, dep)).at(-1)).toMatchObject({ x: 1200, y: 800 });
     });
   });
