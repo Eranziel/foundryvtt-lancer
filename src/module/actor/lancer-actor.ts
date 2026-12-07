@@ -1,4 +1,5 @@
 import { LANCER, replaceDefaultResource } from "../config";
+import { markDeployableDestroyed, runDeployableAction } from "../flows/deploy";
 import type { CheckOutcomeId } from "../flows/table-conditions";
 import { ActivationType, DamageType, EntryType } from "../enums";
 import { AppliedDamage } from "./damage-calc";
@@ -435,6 +436,14 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
 
     // Deployables: calculate max hp
     if (this.is_deployable()) {
+      // Stats like OROCHI drones' "5 + {grit}" use the deploying pilot's grit and level
+      const owner = this.system.owner?.id ? (fromUuidSync(this.system.owner.id) as LancerActor | null) : null;
+      const pilot = owner?.is_mech() ? (owner.system.pilot?.value as LancerActor | null) : owner;
+      if (pilot?.is_pilot()) {
+        const level = (pilot.system.level as number | null) ?? 0;
+        (this.system as { level: number }).level = level;
+        this.system.grit = Math.ceil(level / 2);
+      }
       this.system.hp.max = rollEvalSync(`${this.system.stats.hp} + ${this.system.hp_bonus}`, this.getRollData()) || 5;
     }
   }
@@ -616,6 +625,9 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     if (!cause_updates) {
       return;
     }
+
+    // A deployable at 0 HP is destroyed
+    if (this.is_deployable()) markDeployableDestroyed(this, changed);
 
     // Any update could change our innate effects which would then need to be passed down
     this.effectHelper.propagateEffects(changing_active_mech);
@@ -1154,9 +1166,9 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     }
     // The card should read what the chip read: the fields are named activation/deactivation, the
     // buttons say ACTIVATE/DEACTIVATE.
-    const label = { activation: "ACTIVATE", deactivation: "DEACTIVATE", recall: "RECALL", redeploy: "REDEPLOY" }[
-      field
-    ] ?? field.toUpperCase();
+    const label =
+      { activation: "ACTIVATE", deactivation: "DEACTIVATE", recall: "RECALL", redeploy: "REDEPLOY" }[field] ??
+      field.toUpperCase();
     const flow = new ActivationFlow(this, {
       title: `${label} // ${this.name?.toUpperCase() ?? ""}`,
       action: {
@@ -1178,7 +1190,8 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
         range: [],
       },
     });
-    return await flow.begin();
+    // Deploying, redeploying and recalling also place or remove its tokens
+    return runDeployableAction(this, field, () => flow.begin());
   }
 
   async beginStructureFlow(): Promise<boolean> {

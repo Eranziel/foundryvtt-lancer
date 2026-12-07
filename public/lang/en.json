@@ -598,6 +598,12 @@
         "ignore": "Ignore Terrain",
         "teleport": "Teleport (Ability)"
       }
+    },
+    "deploy": {
+      "noScene": "Open a scene to deploy onto.",
+      "placeHint": "Click to place {name} ({count}). Right-click or Escape cancels.",
+      "noGM": "A GM needs to be online to place deployables.",
+      "noCharges": "{name} has no charges left."
     }
   },
   "LANCERINITIATIVE": {

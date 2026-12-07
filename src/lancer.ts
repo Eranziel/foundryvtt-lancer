@@ -425,6 +425,10 @@ Hooks.once("ready", () => {
 
 // Attach socket listeners
 Hooks.once("ready", () => {
+  // Deployables take grit from their owner's pilot, who may have loaded after them
+  game.actors?.forEach(a => {
+    if ((a as LancerActor).is_deployable() && (a as LancerActor).system.owner) a.reset();
+  });
   game.socket!.on(`system.${game.system.id}`, msg => {
     handleSocketMessage(msg);
   });
