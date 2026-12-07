@@ -203,4 +203,144 @@ test.describe
       expect(lastCover).toBe(null);
       await setCover(gm, null);
     });
+
+    /** Put a token on the scene (a fresh actor of the given type), returning its id; null clears them. */
+    async function coverToken(
+      gm: Page,
+      spec: {
+        name: string;
+        type: string;
+        system?: object;
+        x: number;
+        y: number;
+        size?: number;
+        disposition?: number;
+        features?: string[];
+        defeated?: boolean;
+      }
+    ): Promise<string> {
+      return gm.evaluate(async spec => {
+        const g = globalThis as any;
+        const actor = await g
+          .getDocumentClass("Actor")
+          .create({ name: spec.name, type: spec.type, system: spec.system ?? {} });
+        if (spec.features?.length) {
+          await actor.createEmbeddedDocuments(
+            "Item",
+            spec.features.map((name: string) => ({ name, type: "npc_feature", system: { type: "Trait" } }))
+          );
+        }
+        const data = (
+          await actor.getTokenDocument({
+            x: spec.x,
+            y: spec.y,
+            ...(spec.size
+              ? { width: spec.size, height: spec.size, flags: { lancer: { manual_token_size: true } } }
+              : {}),
+            ...(spec.disposition !== undefined ? { disposition: spec.disposition } : {}),
+          })
+        ).toObject();
+        const [token] = await g.canvas.scene.createEmbeddedDocuments("Token", [data]);
+        if (spec.defeated)
+          await token.actor.toggleStatusEffect(g.CONFIG.specialStatusEffects.DEFEATED, { active: true, overlay: true });
+        await new Promise(r => setTimeout(r, 300));
+        return token.id;
+      }, spec);
+    }
+
+    async function removeToken(gm: Page, id: string) {
+      await gm.evaluate(id => (globalThis as any).canvas.scene.deleteEmbeddedDocuments("Token", [id]), id);
+    }
+
+    async function nearCover(gm: Page) {
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      return lastCover;
+    }
+
+    test("a Jericho cover section is hard cover", async ({ gm, log }) => {
+      const id = await coverToken(gm, {
+        name: "Jericho Deployable Cover",
+        type: "deployable",
+        system: { lid: "dep_jericho_deployable_cover", stats: { size: 1 } },
+        x: 300,
+        y: 100,
+      });
+      expect(await nearCover(gm)).toBe(2);
+      await removeToken(gm, id);
+    });
+
+    test("other characters don't give cover, but their wrecks do", async ({ gm, log }) => {
+      const id = await coverToken(gm, { name: "Bystander", type: "npc", x: 300, y: 100 });
+      expect(await nearCover(gm)).toBe(0);
+      await removeToken(gm, id);
+      const wreck = await coverToken(gm, { name: "Wreck", type: "npc", x: 300, y: 100, defeated: true });
+      expect(await nearCover(gm)).toBe(2);
+      await removeToken(gm, wreck);
+    });
+
+    test("a GUARDIAN is hard cover for its allies only", async ({ gm, log }) => {
+      const near = await gm.evaluate(
+        () => (globalThis as any).canvas.scene.tokens.find((t: any) => t.name === "Near Target").disposition
+      );
+      const ally = await coverToken(gm, {
+        name: "Bulwark",
+        type: "npc",
+        features: ["Guardian"],
+        x: 300,
+        y: 100,
+        disposition: near,
+      });
+      expect(await nearCover(gm)).toBe(2);
+      await removeToken(gm, ally);
+      const other = await coverToken(gm, {
+        name: "Bulwark",
+        type: "npc",
+        features: ["Guardian"],
+        x: 300,
+        y: 100,
+        disposition: -near || 1,
+      });
+      expect(await nearCover(gm)).toBe(0);
+      await removeToken(gm, other);
+    });
+
+    test("a Deployable Shield gives soft cover to allies within Burst 2", async ({ gm, log }) => {
+      const near = await gm.evaluate(
+        () => (globalThis as any).canvas.scene.tokens.find((t: any) => t.name === "Near Target").disposition
+      );
+      const system = { lid: "dep_deployable_shield_(reserve)" };
+      const ally = await coverToken(gm, {
+        name: "Deployable Shield (Reserve)",
+        type: "deployable",
+        system,
+        x: 600,
+        y: 300,
+        disposition: near,
+      });
+      expect(await nearCover(gm)).toBe(1);
+      await removeToken(gm, ally);
+      const other = await coverToken(gm, {
+        name: "Deployable Shield (Reserve)",
+        type: "deployable",
+        system,
+        x: 600,
+        y: 300,
+        disposition: -near || 1,
+      });
+      expect(await nearCover(gm)).toBe(0);
+      await removeToken(gm, other);
+    });
+
+    test("a Portable Bunker gives hard cover to those inside against attacks from outside", async ({ gm, log }) => {
+      const id = await coverToken(gm, {
+        name: "Portable Bunker",
+        type: "deployable",
+        system: { lid: "dep_portable_bunker" },
+        x: 300,
+        y: 0,
+        size: 4,
+      });
+      expect(await nearCover(gm)).toBe(2);
+      await removeToken(gm, id);
+    });
   });
