@@ -1,7 +1,21 @@
 import type { LancerActor } from "../actor/lancer-actor";
+import type { LancerCombatant } from "../combat/lancer-combat";
 import { LANCER } from "../config";
 
 const lp = LANCER.log_prefix;
+
+/** A condition a structure/overheat outcome (or its follow-up check) inflicts. */
+export interface TableCondition {
+  /** Status id */
+  status: string;
+  /** Lasts until the end of the affected mech's next turn, rather than until removed */
+  untilNextTurnEnd?: boolean;
+}
+
+/** Flag marking a status this module applied from a table outcome, so its duration is ours to manage. */
+export const TABLE_CONDITION_FLAG = "tableCondition";
+
+const NEXT_TURN = true;
 
 /**
  * The condition each structure/overheat outcome inflicts, keyed by the same i18n description key the
@@ -10,31 +24,94 @@ const lp = LANCER.log_prefix;
  *
  * Outcomes that destroy the mech, or that only schedule a meltdown, inflict nothing and are absent.
  * So are the two that hang on a follow-up check -- overheat "meltdown.2" (ENGINEERING) and structure
- * "direct.2" (HULL) -- because the condition depends on that roll's result, which is made later from
- * a button on the card. Those need the check flow to report back before anything can be applied.
+ * "direct.2" (HULL): those are resolved by CHECK_OUTCOMES once the check is rolled.
  */
-const CONDITION_BY_OUTCOME: Record<string, string> = {
-  // Overheat
-  "lancer.tables.overheat.description.meltdown.3plus": "exposed",
-  "lancer.tables.overheat.description.destabilized": "exposed",
-  "lancer.tables.overheat.description.shunt": "impaired",
+const CONDITION_BY_OUTCOME: Record<string, TableCondition> = {
+  // Overheat. EXPOSED lasts until cleared (Stabilize clears it).
+  "lancer.tables.overheat.description.meltdown.3plus": { status: "exposed" },
+  "lancer.tables.overheat.description.destabilized": { status: "exposed" },
+  "lancer.tables.overheat.description.shunt": { status: "impaired", untilNextTurnEnd: NEXT_TURN },
   // Structure
-  "lancer.tables.structure.description.direct.3plus": "stunned",
-  "lancer.tables.structure.description.glancing": "impaired",
-  // Structure, unique physiology (Monstrosity)
-  "lancer.tables.structureMonstrosity.description.direct.3plus": "stunned",
-  "lancer.tables.structureMonstrosity.description.dismember": "slow",
-  "lancer.tables.structureMonstrosity.description.powerful": "prone",
-  "lancer.tables.structureMonstrosity.description.glancing": "impaired",
+  "lancer.tables.structure.description.direct.3plus": { status: "stunned", untilNextTurnEnd: NEXT_TURN },
+  "lancer.tables.structure.description.glancing": { status: "impaired", untilNextTurnEnd: NEXT_TURN },
+  // Structure, unique physiology (Monstrosity). SLOW is for the rest of the scene and PRONE until it
+  // stands up, so neither is timed.
+  "lancer.tables.structureMonstrosity.description.direct.3plus": { status: "stunned", untilNextTurnEnd: NEXT_TURN },
+  "lancer.tables.structureMonstrosity.description.dismember": { status: "slow" },
+  "lancer.tables.structureMonstrosity.description.powerful": { status: "prone" },
+  "lancer.tables.structureMonstrosity.description.glancing": { status: "impaired", untilNextTurnEnd: NEXT_TURN },
 };
 
-/** The status an outcome inflicts, or null. Takes the description key, before it is localized. */
-export function conditionForOutcome(descriptionKey: string): string | null {
+/** The condition an outcome inflicts, or null. Takes the description key, before it is localized. */
+export function conditionForOutcome(descriptionKey: string): TableCondition | null {
   return CONDITION_BY_OUTCOME[descriptionKey] ?? null;
 }
 
 /**
- * Apply the condition an outcome inflicted. Shared by the structure and overheat flows.
+ * Follow-up checks a table outcome asks for, and what passing or failing them does. The chat card's
+ * check button names one of these, so the check flow can resolve it once rolled.
+ */
+export type CheckOutcomeId = "structureDirectHit" | "monstrosityDirectHit" | "meltdownEngineering";
+
+interface CheckOutcome {
+  /** Description i18n key whose check this resolves (for reference) */
+  table: string;
+  success: { text: string; condition?: TableCondition };
+  failure: { text: string; condition?: TableCondition; destroyed?: boolean };
+}
+
+export const CHECK_OUTCOMES: Record<CheckOutcomeId, CheckOutcome> = {
+  structureDirectHit: {
+    table: "lancer.tables.structure.description.direct.2",
+    success: {
+      text: "lancer.tables.checkOutcome.directHit.success",
+      condition: { status: "stunned", untilNextTurnEnd: NEXT_TURN },
+    },
+    failure: { text: "lancer.tables.checkOutcome.directHit.failure", destroyed: true },
+  },
+  monstrosityDirectHit: {
+    table: "lancer.tables.structureMonstrosity.description.direct.2",
+    success: { text: "lancer.tables.checkOutcome.monstrosityDirectHit.success" },
+    failure: { text: "lancer.tables.checkOutcome.monstrosityDirectHit.failure", destroyed: true },
+  },
+  meltdownEngineering: {
+    table: "lancer.tables.overheat.description.meltdown.2",
+    success: { text: "lancer.tables.checkOutcome.meltdown.success", condition: { status: "exposed" } },
+    failure: { text: "lancer.tables.checkOutcome.meltdown.failure" },
+  },
+};
+
+export function isCheckOutcomeId(id: unknown): id is CheckOutcomeId {
+  return typeof id === "string" && Object.hasOwn(CHECK_OUTCOMES, id);
+}
+
+/**
+ * Duration and start data that make an effect last until the end of the actor's next turn, or null
+ * when the actor is not in a running combat (the condition is then applied without an end).
+ *
+ * Core counts "turns" by position in a fixed turn order, which Lancer's activations don't have, so
+ * this uses rounds with a turnEnd expiry on the actor's own combatant: the effect ends at the first
+ * end of that combatant's turn once the rounds have run down. "Your next turn" is later this round if
+ * the mech hasn't acted yet, and next round if it has or is acting now.
+ */
+export function nextTurnEndTiming(actor: LancerActor): { duration: object; start: object } | null {
+  const combat = game.combat;
+  if (!combat?.started) return null;
+  const combatant = combat.getCombatantsByActor(actor as any)[0] as LancerCombatant | undefined;
+  if (!combatant) return null;
+  const actingNow = combat.combatant?.id === combatant.id;
+  const hasActed = !((combatant.activations?.value ?? 0) > 0);
+  const rounds = actingNow || hasActed ? 1 : 0;
+  const ActiveEffect = foundry.documents.ActiveEffect as any;
+  return {
+    duration: { value: rounds, units: "rounds", expiry: "turnEnd", expired: false },
+    start: { ...ActiveEffect.getEffectStart(combat), combatant: combatant.id },
+  };
+}
+
+/**
+ * Apply the condition an outcome inflicted. Shared by the structure and overheat flows and the
+ * follow-up checks.
  *
  * Deliberately not gated on the `structure` automation setting: that one only governs whether the
  * system *prompts* for the roll ("Automatically prompt for a structure or stress roll when a mech
@@ -42,10 +119,53 @@ export function conditionForOutcome(descriptionKey: string): string | null {
  * still rolled the outcome, and the flow already spends their stress and heat either way -- skipping
  * the condition there would just lose it silently.
  */
-export async function applyTableCondition(actor: LancerActor, condition: string | null | undefined): Promise<void> {
+export async function applyTableCondition(
+  actor: LancerActor,
+  condition: TableCondition | null | undefined
+): Promise<void> {
   if (!condition) return;
-  // Already present: toggling would remove it, and re-applying a duration is not ours to decide.
-  if (actor.statuses.has(condition)) return;
-  console.log(`${lp} Applying ${condition} from a structure/overheat outcome to ${actor.name}`);
-  await actor.toggleStatusEffect(condition, { active: true });
+  const { status } = condition;
+  const timing = condition.untilNextTurnEnd ? nextTurnEndTiming(actor) : null;
+  const existing = actor.effects.find(e => e.statuses.has(status));
+  if (existing) {
+    const ours = !!existing.getFlag(game.system.id as any, TABLE_CONDITION_FLAG as any);
+    // Applied some other way (by hand, a talent...): how long it lasts is not ours to decide.
+    if (!ours) return;
+    // An earlier outcome's condition that already ran out: replace it rather than revive it.
+    if (existing.duration.expired) {
+      await existing.delete();
+    } else {
+      // Still running: a new outcome restarts it, or makes it last until removed if this one does.
+      await existing.update(
+        timing
+          ? { duration: timing.duration, start: timing.start }
+          : { duration: { value: null, units: "seconds", expiry: null, expired: false } }
+      );
+      return;
+    }
+  }
+  console.log(
+    `${lp} Applying ${status}${timing ? " until the end of its next turn" : ""} from a structure/overheat outcome to ${actor.name}`
+  );
+  const ActiveEffect = foundry.documents.ActiveEffect as any;
+  const effect = await ActiveEffect.fromStatusEffect(status, { parent: actor });
+  effect.updateSource({
+    [`flags.${game.system.id}.${TABLE_CONDITION_FLAG}`]: true,
+    ...(timing ?? {}),
+  });
+  await ActiveEffect.create(effect.toObject(), { parent: actor, keepId: true });
+}
+
+/**
+ * Core marks a timed effect expired instead of deleting it, which leaves it on the token as a
+ * switched-off status. Remove the ones we applied when that happens. Runs on the active GM, which is
+ * the client that performs core's expiry update.
+ */
+export function registerTableConditionHooks() {
+  Hooks.on("updateActiveEffect", (effect: ActiveEffect, changed: any) => {
+    if (changed?.duration?.expired !== true) return;
+    if (!game.users?.activeGM?.isSelf) return;
+    if (!effect.getFlag(game.system.id as any, TABLE_CONDITION_FLAG as any)) return;
+    effect.delete().catch(e => console.error(`${lp} Could not remove expired ${effect.name}`, e));
+  });
 }

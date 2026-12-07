@@ -1,4 +1,5 @@
 import { LANCER, replaceDefaultResource } from "../config";
+import type { CheckOutcomeId } from "../flows/table-conditions";
 import { ActivationType, DamageType, EntryType } from "../enums";
 import { AppliedDamage } from "./damage-calc";
 import type { SystemTemplates } from "../system-template";
@@ -1095,8 +1096,8 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     return await flow.begin();
   }
 
-  async beginStatFlow(path: string, title?: string): Promise<boolean> {
-    const flow = new StatRollFlow(this, { path, title });
+  async beginStatFlow(path: string, title?: string, outcome?: CheckOutcomeId): Promise<boolean> {
+    const flow = new StatRollFlow(this, { path, title, outcome });
     return await flow.begin();
   }
 

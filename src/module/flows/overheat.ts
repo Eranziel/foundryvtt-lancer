@@ -306,6 +306,7 @@ export async function overheatInsertEngCheckButton(
       class="flow-button lancer-button"
       data-flow-type="check"
       data-check-type="eng"
+      data-check-outcome="meltdownEngineering"
       data-actor-id="${actor.uuid}"
     >
       <i class="fas fa-dice-d20 i--3"></i> ENGINEERING

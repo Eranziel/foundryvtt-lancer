@@ -531,6 +531,20 @@
           "powerful": "The Monstrosity is knocked @LancerID[prone] by the force of the blow.",
           "glancing": "The Monstrosity flinches in pain; it’s @LancerID[impaired] until the end of its next turn."
         }
+      },
+      "checkOutcome": {
+        "directHit": {
+          "success": "Success: the mech is STUNNED until the end of its next turn.",
+          "failure": "Failure: the mech is destroyed."
+        },
+        "monstrosityDirectHit": {
+          "success": "Success: the Monstrosity survives.",
+          "failure": "Failure: the Monstrosity is destroyed."
+        },
+        "meltdown": {
+          "success": "Success: the mech is EXPOSED.",
+          "failure": "Failure: the reactor melts down after 1d6 of the mech's turns, rolled secretly by the GM. Retrying the ENGINEERING check as a full action can prevent it."
+        }
       }
     },
     "compendium": {

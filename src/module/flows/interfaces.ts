@@ -6,6 +6,7 @@ import type { RangeData } from "../models/bits/range";
 import { Tag, type TagData } from "../models/bits/tag";
 import { LancerToken } from "../token";
 import { DamageHudData } from "../apps/damage";
+import type { CheckOutcomeId, TableCondition } from "./table-conditions";
 
 // -------- Flow state data types -------------------------------------
 // Each flow uses one of these data types to track its state.
@@ -32,6 +33,8 @@ export namespace LancerFlowState {
     bonus: string | number;
     acc_diff?: AccDiffHudData;
     effect?: string;
+    // A structure/overheat outcome this check resolves, applied once it is rolled
+    outcome?: CheckOutcomeId;
   }
 
   export interface SaveRollData extends Omit<StatRollData, "type"> {
@@ -348,7 +351,7 @@ export namespace LancerFlowState {
     // Status lid the rolled outcome inflicts, if any. Carried alongside desc rather than derived
     // from it later: desc is an i18n key until it is localized for the card, and the multiple-ones
     // branch localizes it early, so reading it back is not reliable.
-    condition?: string | null;
+    condition?: TableCondition | null;
     embedButtons?: Array<string>; // HTML for flow buttons to embed in the chat card
   }
 
@@ -377,7 +380,7 @@ export namespace LancerFlowState {
     reroll_data?: { stress: number };
     remStress: number;
     // See PrimaryStructureRollData#condition.
-    condition?: string | null;
+    condition?: TableCondition | null;
     embedButtons?: Array<string>; // HTML for flow buttons to embed in the chat card
   }
 

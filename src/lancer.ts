@@ -86,6 +86,7 @@ import { beginItemChatFlow } from "./module/flows/item";
 import { registerFlows } from "./module/flows/register-flows";
 import { beginSecondaryStructureFlow, triggerStrussFlow } from "./module/flows/structure";
 import { beginDismembermentDamageFlow } from "./module/flows/structure";
+import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { fromLid, fromLidMany, fromLidSync } from "./module/helpers/from-lid";
 import { addEnrichers } from "./module/helpers/text-enrichers";
 import { LancerNPCClassSheet } from "./module/item/npc-class-sheet";
@@ -122,6 +123,8 @@ declare module "fvtt-types/configuration" {
 /* ------------------------------------ */
 addEnrichers();
 Hooks.once("init", () => {
+  // Remove timed structure/overheat conditions once core expires them
+  registerTableConditionHooks();
   console.log(`Initializing LANCER RPG System ${LANCER.ASCII}`);
 
   // Lancer areas are measured in grid spaces. Foundry v14 replaced the core.gridTemplates setting
@@ -578,25 +581,27 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         case "check":
           const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on check prompt button.");
           const checkType = element.dataset.checkType;
+          // Set when the check resolves a structure/overheat outcome (HULL after a Direct Hit, ENGINEERING after a Meltdown)
+          const outcome = isCheckOutcomeId(element.dataset.checkOutcome) ? element.dataset.checkOutcome : undefined;
           switch (checkType) {
             case "hul":
             case "hull":
             default:
-              actor.beginStatFlow("system.hull");
+              actor.beginStatFlow("system.hull", undefined, outcome);
               break;
             // The stat fields are agi/sys/eng. "system.agility" and "system.systems" do not exist, so
             // those checks used to roll a silent +0 instead of the mech's actual value.
             case "agi":
             case "agility":
-              actor.beginStatFlow("system.agi");
+              actor.beginStatFlow("system.agi", undefined, outcome);
               break;
             case "sys":
             case "systems":
-              actor.beginStatFlow("system.sys");
+              actor.beginStatFlow("system.sys", undefined, outcome);
               break;
             case "eng":
             case "engineering":
-              actor.beginStatFlow("system.eng");
+              actor.beginStatFlow("system.eng", undefined, outcome);
               break;
           }
           break;

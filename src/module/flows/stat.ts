@@ -9,6 +9,7 @@ import { AccDiffHudData, type AccDiffHudDataSerialized } from "../apps/acc_diff"
 import { openSlidingHud } from "../apps/slidinghud";
 import type { UUIDRef } from "../source-template";
 import { Flow, type FlowState, type Step } from "./flow";
+import { applyTableCondition, CHECK_OUTCOMES } from "./table-conditions";
 
 const lp = LANCER.log_prefix;
 
@@ -16,11 +17,12 @@ export function registerStatSteps(flowSteps: Map<string, Step<any, any> | Flow<a
   flowSteps.set("initStatRollData", initStatRollData);
   flowSteps.set("showStatRollHUD", showStatRollHUD);
   flowSteps.set("rollCheck", rollCheck);
+  flowSteps.set("applyCheckOutcome", applyCheckOutcome);
   flowSteps.set("printStatRollCard", printStatRollCard);
 }
 
 export class StatRollFlow extends Flow<LancerFlowState.StatRollData> {
-  static steps = ["initStatRollData", "showStatRollHUD", "rollCheck", "printStatRollCard"];
+  static steps = ["initStatRollData", "showStatRollHUD", "rollCheck", "applyCheckOutcome", "printStatRollCard"];
 
   constructor(uuid: UUIDRef | LancerItem | LancerActor, data: Partial<LancerFlowState.StatRollData>) {
     const state: LancerFlowState.StatRollData = {
@@ -31,6 +33,7 @@ export class StatRollFlow extends Flow<LancerFlowState.StatRollData> {
       acc_diff: data?.acc_diff ?? undefined,
       roll_str: data?.roll_str ?? "1d20",
       effect: data?.effect ?? undefined,
+      outcome: data?.outcome,
     };
     if (!state.title && uuid instanceof LancerItem) state.title = uuid.name!;
 
@@ -91,6 +94,26 @@ async function rollCheck(state: FlowState<LancerFlowState.StatRollData>): Promis
     roll,
     tt: await roll.getTooltip(),
   };
+  return true;
+}
+
+/**
+ * Resolve the structure/overheat outcome this check was rolled for, if any: a HULL check after a
+ * Direct Hit, or an ENGINEERING check after a Meltdown. A check succeeds on 10 or more. The result is
+ * written into the card's effect text so the player sees what happened.
+ */
+async function applyCheckOutcome(state: FlowState<LancerFlowState.StatRollData>): Promise<boolean> {
+  if (!state.data) throw new TypeError(`Stat roll flow state missing!`);
+  const outcome = state.data.outcome ? CHECK_OUTCOMES[state.data.outcome] : undefined;
+  const total = state.data.result?.roll.total;
+  if (!outcome || total === undefined) return true;
+  const result = total >= 10 ? outcome.success : outcome.failure;
+  const actor = state.actor;
+  if ("destroyed" in result && result.destroyed && (actor.is_mech() || actor.is_npc())) {
+    await actor.update({ "system.structure.value": 0, "system.hp.value": 0 });
+  }
+  await applyTableCondition(actor, result.condition);
+  state.data.effect = game.i18n.localize(result.text);
   return true;
 }
 
