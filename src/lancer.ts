@@ -88,6 +88,7 @@ import { beginSecondaryStructureFlow, triggerStrussFlow } from "./module/flows/s
 import { beginDismembermentDamageFlow } from "./module/flows/structure";
 import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
+import { registerCoverBehavior } from "./module/canvas/cover";
 import { fromLid, fromLidMany, fromLidSync } from "./module/helpers/from-lid";
 import { addEnrichers } from "./module/helpers/text-enrichers";
 import { LancerNPCClassSheet } from "./module/item/npc-class-sheet";
@@ -155,6 +156,7 @@ Hooks.once("init", () => {
   CONFIG.Item.dataModels[EntryType.NPC_TEMPLATE] = NpcTemplateModel;
   CONFIG.Item.dataModels[EntryType.NPC_FEATURE] = NpcFeatureModel;
 
+  registerCoverBehavior();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
   CONFIG.Actor.dataModels[EntryType.PILOT] = PilotModel;
   CONFIG.Actor.dataModels[EntryType.NPC] = NpcModel;

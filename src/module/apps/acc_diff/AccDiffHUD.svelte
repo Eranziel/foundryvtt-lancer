@@ -18,6 +18,8 @@
   import { type AccDiffHudData } from "./data.svelte";
   import { tokenDocFromUuidSync } from "../../util/misc";
   import { attackReach, checkTargets } from "../../canvas/range-check";
+  import { coverBetween } from "../../canvas/cover";
+  import { untrack } from "svelte";
 
   /* ===== PROPS ===== */
 
@@ -69,6 +71,17 @@
   const diffTargetPlugins = $derived(
     targets.length === 1 ? Object.values(targets[0].plugins).filter(plugin => plugin.category === "diff") : []
   );
+
+  // Cover the HUD last filled in from the scene's cover regions, per target. A target whose cover
+  // still matches it is updated when tokens move; one the user changed by hand is left alone.
+  const autoCover: Record<string, number> = {};
+
+  $effect(() => {
+    rangeTick;
+    const list = targets.map(t => t.targetUuid);
+    const ranged = useCover && kind === "attack" && !hasBlast();
+    untrack(() => applyAutoCover(list, ranged));
+  });
 
   /* ===== FUNCTIONS ===== */
 
@@ -243,9 +256,7 @@
   function findRangeWarnings(): { targetUuid: string; text: string }[] {
     if (kind !== "attack" || !canvas?.ready) return [];
     const actor = lancerActor ?? (lancerItem?.actor as typeof lancerActor);
-    // An unlinked NPC attacks from its own token; a world actor with several tokens from the controlled one
-    const tokens_ = (actor?.getActiveTokens(false) ?? []) as Token[];
-    const attacker = tokens_.find(t => t.controlled) ?? tokens_[0];
+    const attacker = attackerToken();
     if (!attacker) return [];
     const tech = isTech();
     const reach = attackReach(lancerItem, actor, { tech, melee: isMelee(), thrown: !!weapon.thrown });
@@ -275,6 +286,39 @@
       }
     }
     return warnings;
+  }
+
+  /** Blast cover is measured from the blast's centre, which the HUD doesn't know (core p.65). */
+  function hasBlast() {
+    return (lancerItem?.rangesFor([RangeType.Blast]) ?? []).length > 0;
+  }
+
+  function attackerToken(): Token | undefined {
+    const actor = lancerActor ?? (lancerItem?.actor as typeof lancerActor);
+    // An unlinked NPC attacks from its own token; a world actor with several tokens from the controlled one
+    const tokens = (actor?.getActiveTokens(false) ?? []) as Token[];
+    return tokens.find(t => t.controlled) ?? tokens[0];
+  }
+
+  function applyAutoCover(uuids: string[], ranged: boolean) {
+    if (!canvas?.ready) return;
+    const attacker = ranged ? attackerToken() : undefined;
+    for (const uuid of uuids) {
+      const target = targets.find(t => t.targetUuid === uuid);
+      const token = tokenDocFromUuidSync(uuid, { strict: false })?.object as Token | undefined;
+      if (!target || !token) continue;
+      const fromStatus = token.actor?.statuses.has("cover_hard") ? 2 : token.actor?.statuses.has("cover_soft") ? 1 : 0;
+      const auto = attacker ? Math.max(fromStatus, coverBetween(attacker, token)) : fromStatus;
+      const last = autoCover[uuid];
+      // First look at this target: take the better of what it had and what the scene gives
+      if (last === undefined) {
+        target.cover = Math.max(target.cover, auto);
+        autoCover[uuid] = target.cover;
+      } else if (target.cover === last) {
+        target.cover = auto;
+        autoCover[uuid] = auto;
+      }
+    }
   }
 
   function findProfile() {

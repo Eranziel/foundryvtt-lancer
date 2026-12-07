@@ -25,6 +25,9 @@
       "status": "Status/Condition",
       "talent": "Talent",
       "weapon_mod": "Weapon Mod"
+    },
+    "RegionBehavior": {
+      "cover": "Lancer Cover"
     }
   },
   "lancer": {
@@ -610,6 +613,22 @@
     "rangeCheck": {
       "outOfRange": "{name} is out of range ({distance} spaces, reach {reach}).",
       "noSight": "{name} is out of line of sight."
+    },
+    "cover": {
+      "soft": "Soft cover",
+      "hard": "Hard cover",
+      "behavior": {
+        "FIELDS": {
+          "cover": {
+            "label": "Cover",
+            "hint": "Soft cover (smoke, foliage, low walls) gives +1 difficulty to ranged attacks through it. Hard cover (buildings, tall walls, wrecks) gives +2 to characters adjacent to it, unless the attacker flanks them."
+          },
+          "size": {
+            "label": "Size",
+            "hint": "The largest SIZE this cover can hide. Bigger characters don't get hard cover from it, and characters at least this size can shoot over it. Leave blank for cover big enough for anything."
+          }
+        }
+      }
     }
   },
   "LANCERINITIATIVE": {

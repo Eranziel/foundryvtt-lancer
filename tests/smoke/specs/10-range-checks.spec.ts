@@ -10,6 +10,9 @@ import { expect, test } from "../fixtures";
 const MISSING_FX_ASSETS =
   /jb2a|could not find|not found in database|Sequencer \| Database|reading 'baseTexture'\)[\s\S]*sequencer\.js/i;
 
+/** The single target's cover as the HUD last showed it (0 none, 1 soft, 2 hard). */
+let lastCover: number | null = null;
+
 /** Target the named tokens, open the attack HUD for one of the attacker's weapons, read its warnings. */
 async function attackWarnings(gm: Page, attackerId: string, weapon: string, targets: string[]): Promise<string[]> {
   await gm.evaluate(
@@ -29,6 +32,10 @@ async function attackWarnings(gm: Page, attackerId: string, weapon: string, targ
       (e.textContent ?? "").replace(/\s+/g, " ").trim()
     )
   );
+  lastCover = await gm.evaluate(() => {
+    const checked = document.querySelector<HTMLInputElement>("#accdiff-hud .lancer-cover-radio input:checked");
+    return checked ? Number(checked.value) : null;
+  });
   await gm.evaluate(() => document.querySelector<HTMLButtonElement>("#accdiff-hud button.cancel")!.click());
   await gm.waitForSelector("#accdiff-hud", { state: "detached" });
   await gm.evaluate(() => (globalThis as any).__smokeAttack);
@@ -103,5 +110,97 @@ test.describe
       const warnings = await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
       expect(warnings).toEqual(["Near Target is out of line of sight."]);
       await gm.evaluate(id => (globalThis as any).canvas.scene.deleteEmbeddedDocuments("Wall", [id]), wallId);
+    });
+
+    /** Put one cover region on the scene (replacing any), as grid cells [i0, j0, i1, j1] inclusive. */
+    async function setCover(gm: Page, cells: number[] | null, cover = "hard", size: number | null = null) {
+      await gm.evaluate(
+        async ({ cells, cover, size }) => {
+          const g = globalThis as any;
+          const scene = g.canvas.scene;
+          await scene.deleteEmbeddedDocuments(
+            "Region",
+            scene.regions.map((r: any) => r.id)
+          );
+          if (cells) {
+            const [i0, j0, i1, j1] = cells;
+            await scene.createEmbeddedDocuments("Region", [
+              {
+                name: "Cover",
+                shapes: [
+                  {
+                    type: "rectangle",
+                    x: i0 * 100,
+                    y: j0 * 100,
+                    width: (i1 - i0 + 1) * 100,
+                    height: (j1 - j0 + 1) * 100,
+                  },
+                ],
+                behaviors: [{ type: "cover", system: { cover, size } }],
+              },
+            ]);
+          }
+          await new Promise(r => setTimeout(r, 300));
+        },
+        { cells, cover, size }
+      );
+    }
+
+    async function moveGunner(gm: Page, x: number, y: number) {
+      await gm.evaluate(
+        async ({ id, x, y }) => {
+          const g = globalThis as any;
+          const token = g.canvas.scene.tokens.find((t: any) => t.actorId === id);
+          await token.update({ x, y }, { animate: false });
+          await new Promise(r => setTimeout(r, 300));
+        },
+        { id: gunner, x, y }
+      );
+    }
+
+    test("a target next to hard cover between it and the attacker has hard cover", async ({ gm, log }) => {
+      // A wall of cover one column west of the near target (which stands at 4,1)
+      await setCover(gm, [3, 0, 3, 2]);
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      expect(lastCover).toBe(2);
+    });
+
+    test("a flanking attacker denies hard cover", async ({ gm, log }) => {
+      await moveGunner(gm, 400, 500);
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      expect(lastCover).toBe(0);
+      await moveGunner(gm, 100, 100);
+    });
+
+    test("hard cover the target isn't next to only gives soft cover", async ({ gm, log }) => {
+      await attackWarnings(gm, gunner, "Rifle", ["Far Target"]);
+      expect(lastCover).toBe(1);
+    });
+
+    test("soft cover on the line gives soft cover", async ({ gm, log }) => {
+      await setCover(gm, [3, 0, 3, 2], "soft");
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      expect(lastCover).toBe(1);
+    });
+
+    test("cover too small for the target gives it only soft cover", async ({ gm, log }) => {
+      await setCover(gm, [3, 0, 3, 2], "hard", 0.5);
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      expect(lastCover).toBe(1);
+    });
+
+    test("an attacker can shoot over cover its size or smaller next to it", async ({ gm, log }) => {
+      await setCover(gm, [3, 0, 3, 2], "hard", 1);
+      await moveGunner(gm, 200, 100);
+      await attackWarnings(gm, gunner, "Rifle", ["Near Target"]);
+      expect(lastCover).toBe(0);
+      await moveGunner(gm, 100, 100);
+    });
+
+    test("melee attacks ignore cover", async ({ gm, log }) => {
+      await setCover(gm, [3, 0, 3, 2]);
+      await attackWarnings(gm, gunner, "Blade", ["Near Target"]);
+      expect(lastCover).toBe(null);
+      await setCover(gm, null);
     });
   });

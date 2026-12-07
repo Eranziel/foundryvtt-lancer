@@ -18,6 +18,9 @@
   "esmodules": ["lancer.mjs"],
   "styles": ["styles/lancer.css", "fonts/compcon/glyphs.css", "fonts/mdi.css", "fonts/orbitron/orbitron.css"],
   "documentTypes": {
+    "RegionBehavior": {
+      "cover": {}
+    },
     "Actor": {
       "npc": { "htmlFields": ["notes"] },
       "pilot": { "htmlFields": ["history", "notes", "text_appearance"] },
