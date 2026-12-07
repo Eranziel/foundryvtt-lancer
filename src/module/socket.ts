@@ -1,5 +1,6 @@
 import { LancerActor } from "./actor/lancer-actor";
 import { handleDeployRequest } from "./flows/deploy";
+import { handleMineRequest } from "./flows/mines";
 import { tokenScrollText, type TokenScrollTextOptions, userOwnsActor } from "./util/misc";
 
 function socketScrollText(msg: { action: string; data: Partial<TokenScrollTextOptions> }) {
@@ -23,6 +24,9 @@ export default function handleSocketMessage(msg: { action: string; data: any }) 
       break;
     case "deployTokens":
       handleDeployRequest(msg.data);
+      break;
+    case "mine":
+      handleMineRequest(msg.data);
       break;
     default:
       console.warn(`Lancer | Unhandled socket message action: ${msg.action}`);

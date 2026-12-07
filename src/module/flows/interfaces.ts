@@ -35,6 +35,8 @@ export namespace LancerFlowState {
     effect?: string;
     // A structure/overheat outcome this check resolves, applied once it is rolled
     outcome?: CheckOutcomeId;
+    // A save against a target number (a mine's), rather than a check against 10
+    save?: { target: number; mine?: string; detonation?: string; success?: boolean };
   }
 
   export interface SaveRollData extends Omit<StatRollData, "type"> {
@@ -182,6 +184,10 @@ export namespace LancerFlowState {
     damage_total: number;
     crit_total: number;
     targets: DamageTargetResult[];
+    // Open the HUD on the hit results' targets rather than the user's current targets
+    use_hit_targets?: boolean;
+    // Target token uuids that start with half damage (they passed a save)
+    half_damage_targets?: string[];
   }
 
   export interface BurnCheckData extends DamageRollData {

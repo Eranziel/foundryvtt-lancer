@@ -126,6 +126,7 @@ export async function beginMeltdownDamageFlow(actor: LancerActor): Promise<void>
     hit_results: targets.map(target => ({ target, total: "0", usedLockOn: false, hit: true, crit: false })) as any,
     has_normal_hit: true,
     has_crit_hit: false,
+    use_hit_targets: true,
   });
   await flow.begin();
 }

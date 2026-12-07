@@ -3,6 +3,7 @@ import { LANCER } from "../config";
 import type { LancerItem } from "../item/lancer-item";
 import { DeployableType } from "../enums";
 import { sensorRange } from "../canvas/range-check";
+import { isMine, minePlacementProblem, plantMines } from "./mines";
 
 const lp = LANCER.log_prefix;
 
@@ -162,6 +163,11 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     }
     container.addChild(area);
   }
+  const placed: Point[] = [];
+  // Mines go in a free space, and not next to another mine
+  const mine = isMine(dep);
+  const problem = (p: Point): string | null =>
+    !inRange(p) ? "outOfRange" : mine ? minePlacementProblem(doc, p, scene, placed) : null;
   const ghost = (): PIXI.Sprite => {
     const sprite = new PIXI.Sprite(texture as any);
     sprite.width = width;
@@ -172,7 +178,6 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
   };
   let cursor = ghost();
   const view = canvas.app!.view as HTMLCanvasElement;
-  const placed: Point[] = [];
 
   const snap = (e: PointerEvent): Point => {
     const p = canvas.canvasCoordinatesFromClient({ x: e.clientX, y: e.clientY });
@@ -196,7 +201,7 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     const onMove = (e: PointerEvent) => {
       const point = snap(e);
       cursor.position.set(point.x, point.y);
-      cursor.tint = inRange(point) || e.shiftKey ? 0xffffff : 0xff5555;
+      cursor.tint = !problem(point) || e.shiftKey ? 0xffffff : 0xff5555;
     };
     const onDown = (e: PointerEvent) => {
       // Keep the canvas from also treating the click as a selection or drag
@@ -206,8 +211,10 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
       if (e.button !== 0) return;
       const point = snap(e);
       cursor.position.set(point.x, point.y);
-      if (!inRange(point) && !e.shiftKey) {
-        ui.notifications?.warn(game.i18n.format("lancer.deploy.outOfRange", { range: String(range) }));
+      const why = e.shiftKey ? null : problem(point);
+      if (why) {
+        const key = why === "outOfRange" ? "lancer.deploy.outOfRange" : why;
+        ui.notifications?.warn(game.i18n.format(key, { range: String(range) }));
         return;
       }
       cursor.tint = 0xffffff;
@@ -300,7 +307,8 @@ async function fulfillDeployRequest(request: DeployRequest): Promise<void> {
     })
   );
   console.log(`${lp} Deploying ${tokens.length} ${dep.name} on ${scene.name}`);
-  await scene.createEmbeddedDocuments("Token", tokens as any);
+  const created = await scene.createEmbeddedDocuments("Token", tokens as any);
+  if (isMine(dep)) await plantMines(dep, created as unknown as TokenDocument[]);
 }
 
 /**

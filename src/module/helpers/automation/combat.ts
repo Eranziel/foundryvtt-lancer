@@ -5,6 +5,7 @@ import { LANCER } from "../../config";
 import { ActionTrackFlow } from "../../flows/action-track";
 import { userOwnsActor } from "../../util/misc";
 import { meltdownTurnEnd, meltdownTurnStart } from "../../flows/meltdown";
+import { armMinesTurnEnd, smokeTurnEnd } from "../../flows/mines";
 
 const lp = LANCER.log_prefix;
 
@@ -62,6 +63,10 @@ function processEndTurn(actor: LancerActor) {
 
   // A reactor meltdown whose count has run out goes off at the end of the turn
   meltdownTurnEnd(actor);
+
+  // Mines planted this turn arm, and smoke from a mine this character set off last turn disperses
+  armMinesTurnEnd(actor);
+  smokeTurnEnd(actor);
 
   // Handle Burn
   if (actor.system.burn > 0) {

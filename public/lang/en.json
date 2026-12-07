@@ -27,7 +27,8 @@
       "weapon_mod": "Weapon Mod"
     },
     "RegionBehavior": {
-      "cover": "Lancer Cover"
+      "cover": "Lancer Cover",
+      "mine": "Lancer Mine"
     }
   },
   "lancer": {
@@ -613,6 +614,50 @@
     "rangeCheck": {
       "outOfRange": "{name} is out of range ({distance} spaces, reach {reach}).",
       "noSight": "{name} is out of line of sight."
+    },
+    "mines": {
+      "behavior": {
+        "FIELDS": {
+          "note": { "label": "Note", "hint": "This area is a planted mine's trigger: it is placed and removed with the mine." }
+        }
+      },
+      "triggerArea": "{name} trigger",
+      "smokeCloud": "{name} smoke",
+      "plantedTitle": "{name} planted",
+      "armedNow": "Armed.",
+      "armsLater": "Arms at the end of {name}'s turn.",
+      "remoteOnly": "It must be detonated remotely.",
+      "trigger": {
+        "any": "Goes off when a character moves over or adjacent to it.",
+        "allied": "Goes off when an allied character moves over or adjacent to it.",
+        "flying": "Goes off when a flying character passes over or adjacent to it."
+      },
+      "detonate": "Detonate",
+      "disarm": "Disarmed",
+      "gone": "That mine is no longer on the map.",
+      "detonatedTitle": "{name} detonates",
+      "noTargets": "Nobody is caught in it.",
+      "saveButton": "{stat} save ({target})",
+      "saveTitle": "{stat} SAVE",
+      "saved": "Saved (target {target}).",
+      "failed": "Failed (target {target}).",
+      "halfDamage": "Takes half damage.",
+      "noDamage": "Takes no damage.",
+      "damageButton": "Roll {damage}",
+      "damageTitle": "{name} damage",
+      "tooClose": "Mines can't be planted adjacent to another mine. Shift-click to plant it anyway.",
+      "occupied": "Mines are planted in a free space. Shift-click to plant it anyway.",
+      "stat": { "agi": "AGILITY", "sys": "SYSTEMS", "hull": "HULL", "eng": "ENGINEERING" },
+      "effect": {
+        "smoke": "Everything within the Burst 3 has soft cover until the end of the detonating character's next turn, when the smoke disperses.",
+        "explosive": "Characters in the Burst 1 take 2d6 Explosive damage on a failed AGILITY save, half on a success.",
+        "breaching": "Characters in the Burst 1 take 2d6 AP Explosive damage on a failed AGILITY save, half on a success. Objects and terrain are hit automatically and take 30 AP Explosive damage.",
+        "flash": "Characters in the Burst 1 that fail an AGILITY save only have line of sight to adjacent spaces until the end of their next turn.",
+        "mesmer": "Characters in the Burst 2 that fail a SYSTEMS save are Immobilized until the end of their next turn.",
+        "bouncing": "Characters in the Burst 1 that fail a SYSTEMS save take 2d6 Explosive damage and land at once (a fall without damage), and can't fly until the end of their next turn. On a success, half damage.",
+        "havok": "Characters in the Line 5 toward whoever set it off take 4 Burn on a failed AGILITY save, 2 Burn on a success.",
+        "grounding": "The targeted character within Range 5 of the mine must pass a HULL save or be pulled as far as possible toward the mine and knocked Prone. Flying characters that fail are also forced to land (a fall without damage)."
+      }
     },
     "cover": {
       "soft": "Soft cover",

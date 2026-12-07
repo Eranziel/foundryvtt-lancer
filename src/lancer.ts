@@ -89,6 +89,14 @@ import { beginDismembermentDamageFlow } from "./module/flows/structure";
 import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
+import {
+  beginMineDamage,
+  beginMineSave,
+  registerMineBehavior,
+  registerMineHooks,
+  requestMineAction,
+  type SaveStat,
+} from "./module/flows/mines";
 import { fromLid, fromLidMany, fromLidSync } from "./module/helpers/from-lid";
 import { addEnrichers } from "./module/helpers/text-enrichers";
 import { LancerNPCClassSheet } from "./module/item/npc-class-sheet";
@@ -157,6 +165,8 @@ Hooks.once("init", () => {
   CONFIG.Item.dataModels[EntryType.NPC_FEATURE] = NpcFeatureModel;
 
   registerCoverBehavior();
+  registerMineBehavior();
+  registerMineHooks();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
   CONFIG.Actor.dataModels[EntryType.PILOT] = PilotModel;
   CONFIG.Actor.dataModels[EntryType.NPC] = NpcModel;
@@ -619,6 +629,21 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         case "cascade":
           if (!actorId) return ui.notifications?.error("No actor ID found on cascade prompt button.");
           beginCascadeFlow(actorId);
+          break;
+        case "mineSave": {
+          const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on mine save button.");
+          const { checkType, saveTarget, mine, detonation } = element.dataset;
+          beginMineSave(actor, (checkType ?? "agi") as SaveStat, Number(saveTarget) || 10, mine ?? "", detonation ?? "");
+          break;
+        }
+        case "mineDamage":
+          beginMineDamage(element.dataset.detonation ?? "");
+          break;
+        case "mineDetonate":
+          requestMineAction("detonate", element.dataset.tokenUuid ?? "");
+          break;
+        case "mineDisarm":
+          requestMineAction("disarm", element.dataset.tokenUuid ?? "");
           break;
         case "meltdownDamage": {
           const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on meltdown damage button.");

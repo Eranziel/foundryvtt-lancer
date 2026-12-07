@@ -71,6 +71,8 @@ export class DamageRollFlow extends Flow<LancerFlowState.DamageRollData> {
       damage_total: 0,
       crit_total: 0,
       targets: [],
+      use_hit_targets: data?.use_hit_targets,
+      half_damage_targets: data?.half_damage_targets,
     };
     super(uuid, initialData);
   }
@@ -155,13 +157,20 @@ async function showDamageHUD(state: FlowState<LancerFlowState.DamageRollData>): 
     state.data.damage_hud_data = DamageHudData.fromParams(state.item ?? state.actor, {
       tags: state.data.tags,
       title: state.data.title,
-      targets: Array.from(game.user!.targets),
+      targets: state.data.use_hit_targets
+        ? (state.data.hit_results.map(hr => hr.target) as any[])
+        : Array.from(game.user!.targets),
       hitResults: state.data.hit_results,
       ap: state.data.ap,
       paracausal: state.data.paracausal,
       halfDamage: state.data.half_damage,
       starting: { damage: state.data.damage, bonusDamage: state.data.bonus_damage },
     });
+
+    const half = new Set(state.data.half_damage_targets ?? []);
+    for (const target of state.data.damage_hud_data.targets) {
+      if (half.has(target.targetUuid)) target.halfDamage = true;
+    }
 
     state.data.damage_hud_data = await openSlidingHud("damage", state.data.damage_hud_data!);
 

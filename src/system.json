@@ -19,7 +19,8 @@
   "styles": ["styles/lancer.css", "fonts/compcon/glyphs.css", "fonts/mdi.css", "fonts/orbitron/orbitron.css"],
   "documentTypes": {
     "RegionBehavior": {
-      "cover": {}
+      "cover": {},
+      "mine": {}
     },
     "Actor": {
       "npc": { "htmlFields": ["notes"] },

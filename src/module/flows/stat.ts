@@ -10,6 +10,7 @@ import { openSlidingHud } from "../apps/slidinghud";
 import type { UUIDRef } from "../source-template";
 import { Flow, type FlowState, type Step } from "./flow";
 import { applyTableCondition, CHECK_OUTCOMES } from "./table-conditions";
+import { MINE_SAVE_FLAG, resolveMineSave } from "./mines";
 
 const lp = LANCER.log_prefix;
 
@@ -34,6 +35,7 @@ export class StatRollFlow extends Flow<LancerFlowState.StatRollData> {
       roll_str: data?.roll_str ?? "1d20",
       effect: data?.effect ?? undefined,
       outcome: data?.outcome,
+      save: data?.save,
     };
     if (!state.title && uuid instanceof LancerItem) state.title = uuid.name!;
 
@@ -104,6 +106,11 @@ async function rollCheck(state: FlowState<LancerFlowState.StatRollData>): Promis
  */
 async function applyCheckOutcome(state: FlowState<LancerFlowState.StatRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Stat roll flow state missing!`);
+  if (state.data.save && state.data.result) {
+    // A save against a mine: it passes on the save target, not 10
+    state.data.effect = await resolveMineSave(state.actor, state.data.save, state.data.result.roll.total!);
+    return true;
+  }
   const outcome = state.data.outcome ? CHECK_OUTCOMES[state.data.outcome] : undefined;
   const total = state.data.result?.roll.total;
   if (!outcome || total === undefined) return true;
@@ -125,6 +132,11 @@ async function applyCheckOutcome(state: FlowState<LancerFlowState.StatRollData>)
 async function printStatRollCard(state: FlowState<LancerFlowState.StatRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Stat roll flow state missing!`);
   const template = `systems/${game.system.id}/templates/chat/stat-roll-card.hbs`;
-  await renderTemplateStep(state.actor, template, state.data);
+  const save = state.data.save;
+  // Saves against a detonation are tagged, so its damage roll knows who passed
+  const flags = save?.detonation
+    ? { [MINE_SAVE_FLAG]: { detonation: save.detonation, actorUuid: state.actor.uuid, success: !!save.success } }
+    : undefined;
+  await renderTemplateStep(state.actor, template, state.data, flags);
   return true;
 }
