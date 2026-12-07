@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 
 /**
- * Mines: planted next to the deployer and not next to another mine, armed at once out of combat (at
+ * Mines: planted next to the deployer and not next to another mine, armed once the deployer steps away out of combat (at
  * the end of the deployer's turn in it), set off by characters moving next to them, and resolved
  * from a card with each target's save and the damage roll.
  */
@@ -50,6 +50,21 @@ async function mines(gm: Page, depId: string) {
           .map((r: any) => r.behaviors.contents.map((b: any) => b.type).join(",")),
       }));
   }, depId);
+}
+
+/**
+ * Arm every planted mine. The mech that plants them stays put in these tests, so out of combat they'd
+ * wait for it to step away; the last test checks that.
+ */
+async function armAll(gm: Page) {
+  await gm.evaluate(async () => {
+    const g = globalThis as any;
+    const scene = g.canvas.scene;
+    const updates = scene.tokens
+      .filter((t: any) => t.getFlag("lancer", "mine"))
+      .map((t: any) => ({ _id: t.id, "flags.lancer.mine": { armed: true, armOnLeave: false } }));
+    await scene.updateEmbeddedDocuments("Token", updates);
+  });
 }
 
 async function mineRegionCount(gm: Page) {
@@ -221,7 +236,7 @@ test.describe
       expect(ids.explosive).toBeTruthy();
     });
 
-    test("a planted mine arms at once out of combat, with a trigger area and a card for its side", async ({
+    test("a planted mine waits for its deployer to step away, with a trigger area and a card for its side", async ({
       gm,
       log,
     }) => {
@@ -229,14 +244,15 @@ test.describe
       await placeAt(gm, [{ x: 450, y: 350 }]);
       expect(await gm.evaluate(() => (globalThis as any).__smokeDeploy)).toBe(true);
       const [mine] = await mines(gm, ids.explosive);
-      expect(mine).toMatchObject({ x: 400, y: 300, armed: true, regions: ["mine"] });
+      expect(mine).toMatchObject({ x: 400, y: 300, armed: false, regions: ["mine"] });
       const card = await gm.evaluate(() => {
         const m = (globalThis as any).game.messages.contents.findLast((m: any) => m.content.includes("mineDetonate"));
         return { text: m.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), whisper: m.whisper.length };
       });
       expect(card.text.toUpperCase()).toContain("EXPLOSIVE MINE PLANTED");
-      expect(card.text).toContain("Armed.");
+      expect(card.text).toContain("Arms once Mine Mech moves away from it.");
       expect(card.whisper).toBeGreaterThan(0);
+      await armAll(gm);
     });
 
     test("a mine can't go next to another mine", async ({ gm, log }) => {
@@ -247,7 +263,8 @@ test.describe
       // Two spaces from it, next to the mech: planted
       await placeAt(gm, [{ x: 250, y: 350 }]);
       expect(await gm.evaluate(() => (globalThis as any).__smokeDeploy)).toBe(true);
-      expect(await mines(gm, ids.mesmer)).toMatchObject([{ x: 200, y: 300, armed: true }]);
+      expect(await mines(gm, ids.mesmer)).toMatchObject([{ x: 200, y: 300, armed: false }]);
+      await armAll(gm);
     });
 
     test("a character moving next to an armed mine stops there and sets it off", async ({ gm, log }) => {
@@ -309,6 +326,7 @@ test.describe
       await startAction(gm, ids.smoke);
       await placeAt(gm, [{ x: 350, y: 250 }]);
       expect(await gm.evaluate(() => (globalThis as any).__smokeDeploy)).toBe(true);
+      await armAll(gm);
       expect(await mines(gm, ids.smoke)).toHaveLength(1);
       await moveToken(gm, ids.foe, { x: 400, y: 200 });
       expect(await mines(gm, ids.smoke)).toHaveLength(1);
@@ -405,6 +423,22 @@ test.describe
       expect(await mines(gm, ids.explosive)).toMatchObject([{ armed: false }]);
       await step("deactivate");
       expect(await mines(gm, ids.explosive)).toMatchObject([{ armed: true }]);
-      await gm.evaluate(() => (globalThis as any).game.combat.delete());
+      await gm.evaluate(async depId => {
+        const g = globalThis as any;
+        await g.game.combat.delete();
+        // Clear it away, or the mech stepping off in the next test would set it off
+        await g.canvas.scene.tokens.find((t: any) => t.actorId === depId).delete();
+      }, ids.explosive);
+    });
+
+    test("out of combat, a mine arms once its deployer steps away, without going off", async ({ gm, log }) => {
+      await startAction(gm, ids.explosive);
+      await placeAt(gm, [{ x: 250, y: 450 }]);
+      expect(await gm.evaluate(() => (globalThis as any).__smokeDeploy)).toBe(true);
+      expect(await mines(gm, ids.explosive)).toMatchObject([{ armed: false }]);
+      // Past the mine and out of reach: through spaces next to it, which doesn't set off an unarmed mine
+      await moveToken(gm, ids.mech, { x: 300, y: 700 });
+      expect(await tokenAt(gm, ids.mech)).toEqual({ x: 300, y: 700 });
+      expect(await mines(gm, ids.explosive)).toMatchObject([{ armed: true }]);
     });
   });

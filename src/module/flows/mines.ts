@@ -16,7 +16,7 @@ type Point = { x: number; y: number };
 type Offset = { i: number; j: number };
 type RegionDocument = foundry.documents.RegionDocument;
 
-/** Token flag on a planted mine: `{ armed }`. */
+/** Token flag on a planted mine: `{ armed, armOnLeave }` (out of combat, arms once the deployer steps away). */
 export const MINE_FLAG = "mine";
 /** Region flag: the id of the mine token whose trigger area this is. */
 export const MINE_REGION_FLAG = "mineToken";
@@ -303,11 +303,20 @@ export async function plantMines(dep: LancerDEPLOYABLE, tokens: TokenDocument[])
   if (!tokens.length) return;
   const scene = tokens[0].parent as Scene;
   const ownerUuid = (tokens[0].getFlag(game.system.id as any, DEPLOYER_FLAG as any) as string | null) ?? null;
-  const armed = !deployerInCombat(ownerUuid);
+  // In combat, mines arm at the end of the deployer's turn. Out of it there are no turns, so they arm
+  // once the deployer has stepped away: arming at once would let its first step set them off.
+  const inCombat = deployerInCombat(ownerUuid);
+  const deployer = ownerUuid ? deployerTokenOf(scene, ownerUuid) : null;
+  const states = tokens.map(t => {
+    const armed = !inCombat && (!deployer || tokenDistance(t, deployer) > 1);
+    return { armed, armOnLeave: !inCombat && !armed };
+  });
   await scene.updateEmbeddedDocuments(
     "Token",
-    tokens.map(t => ({ _id: t.id, [`flags.${game.system.id}.${MINE_FLAG}`]: { armed } })) as any
+    tokens.map((t, n) => ({ _id: t.id, [`flags.${game.system.id}.${MINE_FLAG}`]: states[n] })) as any
   );
+  const armed = states.every(st => st.armed);
+  const onLeave = states.some(st => st.armOnLeave);
   const effect = mineEffect(dep);
   if (effect.trigger !== "remote") {
     await scene.createEmbeddedDocuments(
@@ -321,10 +330,41 @@ export async function plantMines(dep: LancerDEPLOYABLE, tokens: TokenDocument[])
       })) as any
     );
   }
-  await postPlantedCard(dep, tokens, armed);
+  await postPlantedCard(dep, tokens, armed, onLeave);
 }
 
-async function postPlantedCard(dep: LancerDEPLOYABLE, tokens: TokenDocument[], armed: boolean) {
+/** The deployer's token on a scene. */
+function deployerTokenOf(scene: Scene, ownerUuid: string): TokenDocument | null {
+  return (
+    (scene.tokens.contents as TokenDocument[]).find(t => actorMatches(t.actor as LancerActor | null, ownerUuid)) ?? null
+  );
+}
+
+/**
+ * Out of combat, a deployer's mines that wait for it to step away arm once it's more than 1 space
+ * from them. Active GM only.
+ */
+async function armMinesOnLeave(token: TokenDocument): Promise<void> {
+  const scene = token.parent as Scene | null;
+  const actor = token.actor as LancerActor | null;
+  if (!scene || !actor || isMineToken(token)) return;
+  const updates = (scene.tokens.contents as TokenDocument[])
+    .filter(t => {
+      if (!isMineToken(t)) return false;
+      const state = t.getFlag(game.system.id as any, MINE_FLAG as any) as
+        | { armed?: boolean; armOnLeave?: boolean }
+        | undefined;
+      if (!state?.armOnLeave || state.armed) return false;
+      const deployer = t.getFlag(game.system.id as any, DEPLOYER_FLAG as any) as string | null;
+      return !!deployer && actorMatches(actor, deployer) && tokenDistance(t, token) > 1;
+    })
+    .map(t => ({ _id: t.id, [`flags.${game.system.id}.${MINE_FLAG}`]: { armed: true, armOnLeave: false } }));
+  if (!updates.length) return;
+  console.log(`${lp} ${actor.name} stepped away: arming ${updates.length} mine(s)`);
+  await scene.updateEmbeddedDocuments("Token", updates as any);
+}
+
+async function postPlantedCard(dep: LancerDEPLOYABLE, tokens: TokenDocument[], armed: boolean, onLeave: boolean) {
   const owner = deployableOwner(dep);
   const buttons = tokens
     .map(
@@ -340,7 +380,9 @@ async function postPlantedCard(dep: LancerDEPLOYABLE, tokens: TokenDocument[], a
   const effect = mineEffect(dep);
   const when = armed
     ? game.i18n.localize("lancer.mines.armedNow")
-    : game.i18n.format("lancer.mines.armsLater", { name: owner?.name ?? "" });
+    : game.i18n.format(onLeave ? "lancer.mines.armsOnLeave" : "lancer.mines.armsLater", {
+        name: owner?.name ?? "",
+      });
   const how =
     effect.trigger === "remote"
       ? game.i18n.localize("lancer.mines.remoteOnly")
@@ -395,8 +437,16 @@ export async function smokeTurnEnd(actor: LancerActor): Promise<void> {
   }
 }
 
-/** When a mine token goes (detonated, disarmed, deleted by hand), its trigger area goes with it. */
+/**
+ * When a mine token goes (detonated, disarmed, deleted by hand), its trigger area goes with it. And
+ * out of combat, a deployer moving away arms its mines.
+ */
 export function registerMineHooks() {
+  Hooks.on("updateToken", (token: TokenDocument, changes: any) => {
+    if (!game.users?.activeGM?.isSelf) return;
+    if (!("x" in changes || "y" in changes)) return;
+    armMinesOnLeave(token);
+  });
   Hooks.on("deleteToken", (token: TokenDocument) => {
     if (!game.users?.activeGM?.isSelf) return;
     const scene = token.parent as any;

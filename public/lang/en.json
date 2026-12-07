@@ -626,6 +626,7 @@
       "plantedTitle": "{name} planted",
       "armedNow": "Armed.",
       "armsLater": "Arms at the end of {name}'s turn.",
+      "armsOnLeave": "Arms once {name} moves away from it.",
       "remoteOnly": "It must be detonated remotely.",
       "trigger": {
         "any": "Goes off when a character moves over or adjacent to it.",
