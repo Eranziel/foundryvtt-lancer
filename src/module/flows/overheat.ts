@@ -244,6 +244,8 @@ export async function noStressRemaining(state: FlowState<LancerFlowState.Overhea
     state.data.condition = conditionForOutcome(state.data.desc);
     state.data.result = undefined;
   }
+  // The flow stops here, before applyOverheatCondition, so apply this outcome now
+  await applyTableCondition(actor, state.data.condition);
   printCard(state);
   // This flow is finished now, so we return false to stop the flow.
   return false;

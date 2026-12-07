@@ -4,6 +4,7 @@ import { LancerCombat } from "../../combat/lancer-combat";
 import { LANCER } from "../../config";
 import { ActionTrackFlow } from "../../flows/action-track";
 import { userOwnsActor } from "../../util/misc";
+import { meltdownTurnEnd, meltdownTurnStart } from "../../flows/meltdown";
 
 const lp = LANCER.log_prefix;
 
@@ -38,6 +39,9 @@ function processStartTurn(actor: LancerActor) {
     actor.beginRechargeFlow();
   }
 
+  // A reactor meltdown counts down the actor's turns
+  meltdownTurnStart(actor);
+
   // Refresh actions.
   modAction(actor, false);
 
@@ -55,6 +59,9 @@ function processEndTurn(actor: LancerActor) {
 
   // Dump extra actions.
   modAction(actor, true);
+
+  // A reactor meltdown whose count has run out goes off at the end of the turn
+  meltdownTurnEnd(actor);
 
   // Handle Burn
   if (actor.system.burn > 0) {

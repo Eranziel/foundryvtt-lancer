@@ -1,15 +1,20 @@
 import type { LancerActor } from "../actor/lancer-actor";
 import type { LancerCombatant } from "../combat/lancer-combat";
 import { LANCER } from "../config";
+import { startMeltdown, stopMeltdown } from "./meltdown";
 
 const lp = LANCER.log_prefix;
 
 /** A condition a structure/overheat outcome (or its follow-up check) inflicts. */
 export interface TableCondition {
   /** Status id */
-  status: string;
+  status?: string;
   /** Lasts until the end of the affected mech's next turn, rather than until removed */
   untilNextTurnEnd?: boolean;
+  /** Starts a reactor meltdown after this many of the mech's turns ("1d6" is rolled by the GM) */
+  meltdown?: number | "1d6";
+  /** Stops a running meltdown countdown */
+  endsMeltdown?: boolean;
 }
 
 /** Flag marking a status this module applied from a table outcome, so its duration is ours to manage. */
@@ -22,7 +27,7 @@ const NEXT_TURN = true;
  * chat card shows the player. Keeping the two in one place is the point: the card and the applied
  * status can only disagree if this table is edited without reading the text next to it.
  *
- * Outcomes that destroy the mech, or that only schedule a meltdown, inflict nothing and are absent.
+ * Outcomes that destroy the mech inflict nothing and are absent.
  * So are the two that hang on a follow-up check -- overheat "meltdown.2" (ENGINEERING) and structure
  * "direct.2" (HULL): those are resolved by CHECK_OUTCOMES once the check is rolled.
  */
@@ -31,6 +36,9 @@ const CONDITION_BY_OUTCOME: Record<string, TableCondition> = {
   "lancer.tables.overheat.description.meltdown.3plus": { status: "exposed" },
   "lancer.tables.overheat.description.destabilized": { status: "exposed" },
   "lancer.tables.overheat.description.shunt": { status: "impaired", untilNextTurnEnd: NEXT_TURN },
+  // "...suffers a reactor meltdown at the end of your next turn."
+  "lancer.tables.overheat.description.irreversible": { meltdown: 1 },
+  "lancer.tables.overheat.description.meltdown.1": { meltdown: 1 },
   // Structure
   "lancer.tables.structure.description.direct.3plus": { status: "stunned", untilNextTurnEnd: NEXT_TURN },
   "lancer.tables.structure.description.glancing": { status: "impaired", untilNextTurnEnd: NEXT_TURN },
@@ -51,13 +59,14 @@ export function conditionForOutcome(descriptionKey: string): TableCondition | nu
  * Follow-up checks a table outcome asks for, and what passing or failing them does. The chat card's
  * check button names one of these, so the check flow can resolve it once rolled.
  */
-export type CheckOutcomeId = "structureDirectHit" | "monstrosityDirectHit" | "meltdownEngineering";
+export type CheckOutcomeId = "structureDirectHit" | "monstrosityDirectHit" | "meltdownEngineering" | "preventMeltdown";
 
 interface CheckOutcome {
   /** Description i18n key whose check this resolves (for reference) */
   table: string;
   success: { text: string; condition?: TableCondition };
-  failure: { text: string; condition?: TableCondition; destroyed?: boolean };
+  // retry: a check the card offers again after a failure
+  failure: { text: string; condition?: TableCondition; destroyed?: boolean; retry?: CheckOutcomeId };
 }
 
 export const CHECK_OUTCOMES: Record<CheckOutcomeId, CheckOutcome> = {
@@ -77,7 +86,17 @@ export const CHECK_OUTCOMES: Record<CheckOutcomeId, CheckOutcome> = {
   meltdownEngineering: {
     table: "lancer.tables.overheat.description.meltdown.2",
     success: { text: "lancer.tables.checkOutcome.meltdown.success", condition: { status: "exposed" } },
-    failure: { text: "lancer.tables.checkOutcome.meltdown.failure" },
+    failure: {
+      text: "lancer.tables.checkOutcome.meltdown.failure",
+      condition: { meltdown: "1d6" },
+      retry: "preventMeltdown",
+    },
+  },
+  // "A reactor meltdown can be prevented by retrying the ENGINEERING check as a full action."
+  preventMeltdown: {
+    table: "lancer.tables.overheat.description.meltdown.2",
+    success: { text: "lancer.tables.checkOutcome.preventMeltdown.success", condition: { endsMeltdown: true } },
+    failure: { text: "lancer.tables.checkOutcome.preventMeltdown.failure", retry: "preventMeltdown" },
   },
 };
 
@@ -124,7 +143,10 @@ export async function applyTableCondition(
   condition: TableCondition | null | undefined
 ): Promise<void> {
   if (!condition) return;
+  if (condition.endsMeltdown) await stopMeltdown(actor);
+  if (condition.meltdown) await startMeltdown(actor, condition.meltdown);
   const { status } = condition;
+  if (!status) return;
   const timing = condition.untilNextTurnEnd ? nextTurnEndTiming(actor) : null;
   const existing = actor.effects.find(e => e.statuses.has(status));
   if (existing) {

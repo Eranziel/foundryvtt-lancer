@@ -4,4 +4,12 @@
   <div class="effect-text">
     {{desc}}
   </div>
+  {{#if destroyed}}
+    <div class="effect-text"><b>{{localize "lancer.tables.tearOff.destroyedLabel"}}</b> {{destroyed}}</div>
+  {{/if}}
+  {{#if embedButtons}}
+    {{#each embedButtons}}
+      {{{this}}}
+    {{/each}}
+  {{/if}}
 </div>

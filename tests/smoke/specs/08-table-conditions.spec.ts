@@ -79,6 +79,75 @@ async function confirmHud(gm: Page, actorName: string) {
   await gm.evaluate(`(${pick})(${JSON.stringify(name)}).click()`);
 }
 
+/**
+ * The actor's meltdown timer. With `inCombat`, the combatant's actor: the NPC tokens here are
+ * unlinked, so the turn hooks count down the token's actor rather than the world one.
+ */
+async function meltdownTimer(gm: Page, actorId: string, inCombat = false): Promise<number | null> {
+  return gm.evaluate(
+    ({ id, inCombat }) => {
+      const g = globalThis as any;
+      const actor = inCombat
+        ? g.game.combat.combatants.find((c: any) => c.actorId === id).actor
+        : g.game.actors.get(id);
+      return actor.system.meltdown_timer ?? null;
+    },
+    { id: actorId, inCombat }
+  );
+}
+
+/**
+ * Run the Tear Off step for a secondary structure roll of `total`, answering its dialog with
+ * `pick` if it asks, and print the card. Returns what was decided and the card's text.
+ */
+async function tearOff(gm: Page, actorId: string, total: number, pick?: string) {
+  await gm.evaluate(
+    async ({ actorId, total }) => {
+      const g = globalThis as any;
+      const roll = await new g.Roll(String(total)).evaluate();
+      const state = {
+        actor: g.game.actors.get(actorId),
+        data: {
+          type: "secondary_structure",
+          title: total <= 3 ? "Weapon Destruction" : "System Destruction",
+          desc: "rolled",
+          roll_str: "1d6",
+          result: { roll, tt: await roll.getTooltip(), total: String(total) },
+        },
+      };
+      g.__smokeTearOff = (async () => {
+        await g.game.lancer.flowSteps.get("resolveTearOff")(state);
+        await g.game.lancer.flowSteps.get("printSecondaryStructureCard")(state);
+        return state.data;
+      })();
+    },
+    { actorId, total }
+  );
+  if (pick) {
+    await gm.waitForSelector('dialog select[name="choice"]');
+    await gm.evaluate(label => {
+      const select = document.querySelector<HTMLSelectElement>('dialog select[name="choice"]')!;
+      select.value = [...select.options].find(o => o.text === label)!.value;
+      document.querySelector<HTMLButtonElement>('dialog button[data-action="destroy"]')!.click();
+    }, pick);
+  }
+  return gm.evaluate(async id => {
+    const g = globalThis as any;
+    const data = await g.__smokeTearOff;
+    const actor = g.game.actors.get(id);
+    return {
+      destroyed: data.destroyed ?? null,
+      desc: data.desc as string,
+      items: Object.fromEntries(actor.items.map((i: any) => [i.name, !!i.system.destroyed])),
+      stunned: actor.statuses.has("stunned"),
+      card: g.game.messages.contents
+        .at(-1)
+        .content.replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " "),
+    };
+  }, actorId);
+}
+
 // With Lancer Weapon FX enabled, status and turn changes play its animations, and without the JB2A
 // pack Sequencer reports each missing file: a missing optional dependency, as in the weapon FX spec.
 const MISSING_FX_ASSETS =
@@ -261,6 +330,114 @@ test.describe
       const result = await rollCheckFromCard(gm, foe, "eng", "meltdownEngineering", 1);
       expect(result.exposed).toBe(false);
       expect(result.effect).toContain("reactor melts down");
+      expect(result.effect).toContain("RETRY ENGINEERING");
+      expect(await meltdownTimer(gm, foe)).toBeGreaterThanOrEqual(1);
+    });
+
+    test("passing the retried ENGINEERING check prevents the meltdown", async ({ gm, log }) => {
+      const result = await rollCheckFromCard(gm, foe, "eng", "preventMeltdown", 20);
+      expect(result.effect).toContain("prevented");
+      expect(await meltdownTimer(gm, foe)).toBeNull();
+    });
+
+    test("Tear Off asks which weapon is destroyed and marks it", async ({ gm, log }) => {
+      await gm.evaluate(async id => {
+        const actor = (globalThis as any).game.actors.get(id);
+        await actor.createEmbeddedDocuments("Item", [
+          { name: "Rifle", type: "npc_feature", system: { type: "Weapon" } },
+          { name: "Cannon", type: "npc_feature", system: { type: "Weapon" } },
+          { name: "Shield", type: "npc_feature", system: { type: "System" } },
+          { name: "Hide", type: "npc_feature", system: { type: "Trait" } },
+        ]);
+      }, ally);
+      const result = await tearOff(gm, ally, 2, "Cannon");
+      expect(result.destroyed).toBe("Cannon");
+      expect(result.items).toMatchObject({ Rifle: false, Cannon: true, Shield: false, Hide: false });
+      expect(result.card).toContain("Destroyed: Cannon");
+    });
+
+    test("Tear Off takes the only valid system without asking", async ({ gm, log }) => {
+      const result = await tearOff(gm, ally, 5);
+      expect(result.destroyed).toBe("Shield");
+      expect(result.items).toMatchObject({ Shield: true, Hide: false });
+    });
+
+    test("Tear Off with no systems left destroys a weapon instead", async ({ gm, log }) => {
+      const result = await tearOff(gm, ally, 6);
+      expect(result.destroyed).toBe("Rifle");
+      expect(result.desc).toContain("No valid systems remain");
+    });
+
+    test("Tear Off with nothing left becomes a Direct Hit", async ({ gm, log }) => {
+      await gm.evaluate(id => (globalThis as any).game.actors.get(id).update({ "system.structure.value": 3 }), ally);
+      const result = await tearOff(gm, ally, 1);
+      expect(result.destroyed).toBeNull();
+      expect(result.desc).toContain("becomes a DIRECT HIT");
+      expect(result.stunned).toBe(true);
+      await gm.evaluate(
+        id => (globalThis as any).game.actors.get(id).toggleStatusEffect("stunned", { active: false }),
+        ally
+      );
+    });
+
+    test("a meltdown at the end of the next turn goes off then", async ({ gm, log }) => {
+      await combatStep(gm, "nextRound");
+      await gm.evaluate(async id => {
+        const g = globalThis as any;
+        const actor = g.game.combat.combatants.find((c: any) => c.actorId === id).actor;
+        await actor.update({ "system.structure.value": 1, "system.hp.value": 5, "system.stress.value": 1 });
+        const step = g.game.lancer.flowSteps.get("applyStructureCondition");
+        await step({ actor, data: { condition: { meltdown: 1 } } });
+      }, foe);
+      expect(await meltdownTimer(gm, foe, true)).toBe(1);
+      // Someone else's turn doesn't count
+      await combatStep(gm, "activate", ally);
+      await combatStep(gm, "deactivate", ally);
+      expect(await meltdownTimer(gm, foe, true)).toBe(1);
+      await combatStep(gm, "activate", foe);
+      expect(await meltdownTimer(gm, foe, true)).toBe(0);
+      await combatStep(gm, "deactivate", foe);
+      const state = await gm.evaluate(id => {
+        const g = globalThis as any;
+        const actor = g.game.combat.combatants.find((c: any) => c.actorId === id).actor;
+        const card = g.game.messages.contents.findLast((m: any) => m.content.includes("meltdownDamage"));
+        return {
+          timer: actor.system.meltdown_timer ?? null,
+          structure: actor.system.structure.value,
+          hp: actor.system.hp.value,
+          card: card?.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") ?? "",
+        };
+      }, foe);
+      expect(state).toMatchObject({ timer: null, structure: 0, hp: 0 });
+      expect(state.card.toUpperCase()).toContain("REACTOR MELTDOWN: COND FOE");
+      expect(state.card).toContain("BURST 2");
+    });
+
+    test("the meltdown's damage is rolled against everything in BURST 2", async ({ gm, log }) => {
+      const before = await gm.evaluate(() => (globalThis as any).game.messages.size);
+      // Bring the ally within 2 of the foe
+      await gm.evaluate(async id => {
+        const g = globalThis as any;
+        const token = g.canvas.scene.tokens.find((t: any) => t.actorId === id);
+        await token.update({ x: 500 }, { animate: false });
+        await new Promise(r => setTimeout(r, 500));
+      }, ally);
+      await gm.evaluate(() => {
+        const g = globalThis as any;
+        const id = g.game.messages.contents.findLast((m: any) => m.content.includes("meltdownDamage")).id;
+        document.querySelector<HTMLElement>(`[data-message-id="${id}"] [data-flow-type="meltdownDamage"]`)!.click();
+      });
+      // The damage HUD opens with everything in the burst targeted
+      await confirmHud(gm, "Cond Foe");
+      await gm.waitForFunction(n => (globalThis as any).game.messages.size > n, before, { timeout: 15_000 });
+      const card = await gm.evaluate(() =>
+        (globalThis as any).game.messages.contents
+          .at(-1)
+          .content.replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+      );
+      expect(card).toContain("Reactor Meltdown");
+      expect(card).toContain("Cond Ally");
     });
 
     test("a check without an outcome changes nothing", async ({ gm, log }) => {

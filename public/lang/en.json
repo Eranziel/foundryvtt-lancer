@@ -544,7 +544,34 @@
         "meltdown": {
           "success": "Success: the mech is EXPOSED.",
           "failure": "Failure: the reactor melts down after 1d6 of the mech's turns, rolled secretly by the GM. Retrying the ENGINEERING check as a full action can prevent it."
+        },
+        "preventMeltdown": {
+          "success": "Success: the reactor meltdown is prevented.",
+          "failure": "Failure: the reactor meltdown continues."
+        },
+        "retry": "RETRY ENGINEERING"
+      },
+      "tearOff": {
+        "title": "Torn Off",
+        "prompt": {
+          "weapons": "All weapons on one mount are destroyed. Which mount?",
+          "systems": "One system is destroyed. Which system?"
+        },
+        "destroy": "Destroy",
+        "destroyedLabel": "Destroyed:",
+        "unchosen": "Nothing was chosen: mark the destroyed part by hand.",
+        "nothingLeft": "No valid weapons or systems remain, so this becomes a DIRECT HIT.",
+        "fallback": {
+          "weapons": "No valid systems remain, so all weapons on one mount of your choice are destroyed instead.",
+          "systems": "No valid weapons remain, so a system of your choice is destroyed instead."
         }
+      },
+      "meltdown": {
+        "secretRoll": "Reactor meltdown countdown for {name} (turns)",
+        "title": "Reactor meltdown: {name}",
+        "explosion": "The reactor melts down. The explosion annihilates the mech, killing anyone inside, and causes a BURST 2 explosion that deals 4d6 explosive damage. Characters caught in the explosion that succeed on an AGILITY save take half of this damage.",
+        "rollDamage": "ROLL 4d6 EXPLOSIVE",
+        "damageTitle": "Reactor Meltdown"
       }
     },
     "compendium": {

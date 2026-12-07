@@ -114,6 +114,11 @@ async function applyCheckOutcome(state: FlowState<LancerFlowState.StatRollData>)
   }
   await applyTableCondition(actor, result.condition);
   state.data.effect = game.i18n.localize(result.text);
+  if ("retry" in result && result.retry) {
+    state.data.effect += ` <a class="flow-button lancer-button" data-flow-type="check" data-check-type="eng"
+      data-check-outcome="${result.retry}" data-actor-id="${actor.uuid}">
+      <i class="fas fa-dice-d20 i--3"></i> ${game.i18n.localize("lancer.tables.checkOutcome.retry")}</a>`;
+  }
   return true;
 }
 

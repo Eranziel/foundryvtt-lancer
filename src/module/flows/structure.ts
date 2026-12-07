@@ -9,6 +9,7 @@ import { LancerFlowState } from "./interfaces";
 import { DamageRollFlow } from "./damage";
 import { DamageType } from "../enums";
 import { applyTableCondition, conditionForOutcome } from "./table-conditions";
+import { destroyTornOffPart, promptTearOff, tearOffChoices, tearOffKind } from "./tear-off";
 
 const lp = LANCER.log_prefix;
 
@@ -36,6 +37,7 @@ export function registerStructureSteps(flowSteps: Map<string, Step<any, any> | F
   flowSteps.set("applyStructureCondition", applyStructureCondition);
   flowSteps.set("printStructureCard", printStructureCard);
   flowSteps.set("secondaryStructureRoll", secondaryStructureRoll);
+  flowSteps.set("resolveTearOff", resolveTearOff);
   flowSteps.set("printSecondaryStructureCard", printSecondaryStructureCard);
 }
 
@@ -444,7 +446,14 @@ export async function structureInsertHullCheckButton(
   if (state.data.result?.roll.total === 1 && state.data.remStruct === 2) {
     // TODO: we'll want helper functions to generate embeddable flow buttons
     state.data.embedButtons = state.data.embedButtons || [];
-    state.data.embedButtons.push(`<a
+    state.data.embedButtons.push(hullCheckButton(actor));
+  }
+  return true;
+}
+
+/** The HULL check button a Direct Hit with 2 structure left puts on its card. */
+function hullCheckButton(actor: LancerActor): string {
+  return `<a
       class="flow-button lancer-button"
       data-flow-type="check"
       data-check-type="hull"
@@ -452,9 +461,7 @@ export async function structureInsertHullCheckButton(
       data-actor-id="${actor.uuid}"
     >
       <i class="fas fa-dice-d20 i--3"></i> HULL
-    </a>`);
-  }
-  return true;
+    </a>`;
 }
 
 /**
@@ -551,7 +558,7 @@ export async function beginSecondaryStructureFlow(
  * Flow for managing secondary structure rolls and effects
  */
 export class SecondaryStructureFlow extends Flow<LancerFlowState.SecondaryStructureRollData> {
-  static steps = ["secondaryStructureRoll", "printSecondaryStructureCard"];
+  static steps = ["secondaryStructureRoll", "resolveTearOff", "printSecondaryStructureCard"];
 
   constructor(uuid: UUIDRef | LancerActor, data?: Partial<LancerFlowState.SecondaryStructureRollData>) {
     const initialData: LancerFlowState.SecondaryStructureRollData = {
@@ -594,6 +601,49 @@ export async function secondaryStructureRoll(
     state.data.title = "System Destruction";
     state.data.desc = "On a 4–6, a system of your choice is destroyed";
   }
+  return true;
+}
+
+/**
+ * Destroy the part System Trauma tore off. Asks which mount or system (a single valid one is taken
+ * as is), falls back to the other kind when the rolled one has nothing valid left, and becomes a
+ * Direct Hit when neither does.
+ */
+export async function resolveTearOff(state: FlowState<LancerFlowState.SecondaryStructureRollData>): Promise<boolean> {
+  if (!state.data) throw new TypeError(`Secondary Structure roll flow data missing!`);
+  const actor = state.actor;
+  const total = state.data.result?.roll.total;
+  if ((!actor.is_mech() && !actor.is_npc()) || !total) return true;
+
+  const choices = tearOffChoices(actor);
+  const kind = tearOffKind(total, choices);
+  if (!kind) {
+    // Nothing left to tear off: a Direct Hit, judged on the structure the mech has left
+    const remStruct = actor.system.structure.value;
+    const desc = structTableDescriptions(1, remStruct);
+    state.data.title = game.i18n.localize(structTableTitles[1]);
+    state.data.desc = `${game.i18n.localize("lancer.tables.tearOff.nothingLeft")} ${game.i18n.localize(desc)}`;
+    if (remStruct <= 1) {
+      await actor.update({ "system.structure.value": 0, "system.hp.value": 0 });
+    } else if (remStruct === 2) {
+      state.data.embedButtons = [hullCheckButton(actor)];
+    }
+    await applyTableCondition(actor, conditionForOutcome(desc));
+    return true;
+  }
+
+  if ((total <= 3 ? "weapons" : "systems") !== kind) {
+    // The rolled kind has nothing valid left, so it becomes the other result
+    state.data.title = kind === "weapons" ? "Weapon Destruction" : "System Destruction";
+    state.data.desc = game.i18n.localize(`lancer.tables.tearOff.fallback.${kind}`);
+  }
+  const choice = await promptTearOff(actor, kind, choices[kind]);
+  if (!choice) {
+    state.data.desc = `${state.data.desc} ${game.i18n.localize("lancer.tables.tearOff.unchosen")}`;
+    return true;
+  }
+  await destroyTornOffPart(actor, choice);
+  state.data.destroyed = choice.label;
   return true;
 }
 

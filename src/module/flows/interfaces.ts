@@ -358,6 +358,9 @@ export namespace LancerFlowState {
   export interface SecondaryStructureRollData extends Omit<BaseRollData, "type"> {
     type: "secondary_structure";
     desc: string;
+    // What was torn off, once chosen
+    destroyed?: string;
+    embedButtons?: Array<string>; // HTML for flow buttons to embed in the chat card
     // result adds "total" to RollResult
     result?: {
       roll: Roll;
