@@ -1,5 +1,6 @@
 // Import TypeScript modules
 import { LancerActor } from "../actor/lancer-actor";
+import { effectActionsHtml } from "./effect-actions";
 import { AccDiffHudData, type AccDiffHudDataSerialized, type RollModifier } from "../apps/acc_diff";
 import { openSlidingHud } from "../apps/slidinghud";
 import { LANCER } from "../config";
@@ -519,11 +520,20 @@ export async function printAttackCard(
       ...state.data.attack_results[index],
     });
   }
+  const weaponData = state.data as Partial<LancerFlowState.WeaponRollData>;
   const templateData = {
     ...state.data,
     hit_results: hitResultsWithRolls,
     item_uuid: state.item?.uuid,
     profile: state.item?.currentProfile(),
+    // Buttons to apply what the weapon inflicts on a hit, or roll the save it calls for
+    effect_actions: effectActionsHtml({
+      source: state.actor,
+      hitResults: state.data.hit_results,
+      onHit: [weaponData.on_hit ?? ""],
+      onCrit: [weaponData.on_crit ?? ""],
+      always: [weaponData.on_attack ?? ""],
+    }),
   };
   await renderTemplateStep(state.actor, template, templateData, flags);
   return true;

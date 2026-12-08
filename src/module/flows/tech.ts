@@ -1,5 +1,6 @@
 // Import TypeScript modules
 import { LANCER } from "../config";
+import { effectActionsHtml, itemEffectTexts } from "./effect-actions";
 import { LancerActor } from "../actor/lancer-actor";
 import { AccDiffHudData, type AccDiffHudDataSerialized } from "../apps/acc_diff";
 import { renderTemplateStep } from "./_render";
@@ -218,11 +219,18 @@ export async function printTechAttackCard(
       ...state.data.attack_results[index],
     });
   }
+  const texts = itemEffectTexts(state.item);
   const templateData = {
     ...state.data,
     hit_results: hitResultsWithRolls,
     item_uuid: state.item?.uuid,
     profile: state.item?.currentProfile(),
+    // A tech attack's effects land on a hit
+    effect_actions: effectActionsHtml({
+      source: state.actor,
+      hitResults: state.data.hit_results,
+      onHit: [...texts.onHit, state.data.effect || texts.effect.join(" ")],
+    }),
   };
   await renderTemplateStep(state.actor, template, templateData, flags);
   return true;

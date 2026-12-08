@@ -11,6 +11,7 @@ import type { UUIDRef } from "../source-template";
 import { Flow, type FlowState, type Step } from "./flow";
 import { applyTableCondition, CHECK_OUTCOMES } from "./table-conditions";
 import { MINE_SAVE_FLAG, resolveMineSave } from "./mines";
+import { resolveEffectSave } from "./effect-actions";
 
 const lp = LANCER.log_prefix;
 
@@ -107,8 +108,11 @@ async function rollCheck(state: FlowState<LancerFlowState.StatRollData>): Promis
 async function applyCheckOutcome(state: FlowState<LancerFlowState.StatRollData>): Promise<boolean> {
   if (!state.data) throw new TypeError(`Stat roll flow state missing!`);
   if (state.data.save && state.data.result) {
-    // A save against a mine: it passes on the save target, not 10
-    state.data.effect = await resolveMineSave(state.actor, state.data.save, state.data.result.roll.total!);
+    // A save (against a mine, or an attack's or system's effect): it passes on the save target, not 10
+    const total = state.data.result.roll.total!;
+    state.data.effect = state.data.save.mine
+      ? await resolveMineSave(state.actor, state.data.save, total)
+      : await resolveEffectSave(state.actor, state.data.save, total);
     return true;
   }
   const outcome = state.data.outcome ? CHECK_OUTCOMES[state.data.outcome] : undefined;

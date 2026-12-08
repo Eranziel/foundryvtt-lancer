@@ -1,5 +1,6 @@
 // Import TypeScript modules
 import { LANCER } from "../config";
+import { effectActionsHtml } from "./effect-actions";
 import { LancerItem } from "../item/lancer-item";
 import type { UUIDRef } from "../source-template";
 import { LancerFlowState } from "./interfaces";
@@ -86,7 +87,14 @@ async function printSystemCard(
     //   }),
     // },
   };
-  await renderTemplateStep(state.actor, template, state.data, flags);
+  // Buttons for the user's targets: apply what the system inflicts, or roll the save it calls for
+  const effect_actions = effectActionsHtml({
+    source: state.actor,
+    targets: Array.from(game.user?.targets ?? []) as Token[],
+    always: [state.data.effect ?? ""],
+    targetOnly: true,
+  });
+  await renderTemplateStep(state.actor, template, { ...state.data, effect_actions }, flags);
 
   return true;
 }

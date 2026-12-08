@@ -36,6 +36,7 @@ import { createChatMessageStep } from "../flows/_render";
 import { DamageRollFlow } from "../flows/damage";
 import { ScanFlow } from "../flows/scan";
 import { ActivationFlow } from "../flows/activation";
+import { isGrunt } from "../flows/effect-actions";
 import type { LancerToken } from "../token";
 
 const lp = LANCER.log_prefix;
@@ -93,7 +94,13 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
 
   async damageCalc(
     damage: AppliedDamage,
-    { multiple = 1, ap = false, paracausal = false, addBurn = true }
+    {
+      multiple = 1,
+      ap = false,
+      paracausal = false,
+      addBurn = true,
+      source = null,
+    }: { multiple?: number; ap?: boolean; paracausal?: boolean; addBurn?: boolean; source?: string | null }
   ): Promise<number> {
     const armoredDamageTypes = [
       DamageType.Kinetic,
@@ -113,6 +120,9 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
     // Ensure the multiple is valid, default to 1x
     if (![0.5, 1, 2].includes(multiple)) multiple = 1;
     const resistAll = multiple === 0.5;
+
+    // Before it's converted or resisted: any heat at all destroys a Grunt (see below)
+    const incomingHeat = damage.Heat;
 
     // Entities without Heat Caps take Energy Damage instead
     if (!this.hasHeatcap()) {
@@ -205,6 +215,15 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       changes["system.burn"] = this.system.burn + damage.Burn;
     }
 
+    // A Grunt is destroyed by heat from any source but its own systems and weapons (core p.327)
+    const base = this.isToken ? (this.token as any)?.baseActor?.uuid : null;
+    const fromSelf = !!source && (source === this.uuid || source === base);
+    const gruntDestroyed = incomingHeat > 0 && !fromSelf && isGrunt(this);
+    if (gruntDestroyed) {
+      changes["system.hp.value"] = 0;
+      changes["system.structure.value"] = 0;
+    }
+
     taskPromises.push(this.update(changes));
 
     // Create a chat message which reports the applied damage
@@ -251,7 +270,11 @@ export class LancerActor<SubType extends Actor.SubType = Actor.SubType> extends 
       >
         <i class="fas fa-undo"></i>
       </a>
-    </div>`;
+    </div>${
+      gruntDestroyed
+        ? `<p>${game.i18n.format("lancer.effectActions.gruntHeat", { name: this.token ? this.token.name : this.name })}</p>`
+        : ""
+    }`;
     taskPromises.push(createChatMessageStep(this, chatContent));
     await Promise.all(taskPromises);
     return totalDamage;

@@ -6,6 +6,7 @@ import { slugify } from "../util/lid";
 import { DamageRollFlow } from "./damage";
 import { deployableOwner, DEPLOYER_FLAG } from "./deploy";
 import { StatRollFlow } from "./stat";
+import { isGrunt } from "./effect-actions";
 import { applyTableCondition, type TableCondition } from "./table-conditions";
 
 import fields = foundry.data.fields;
@@ -725,8 +726,11 @@ export async function beginMineDamage(detonationId: string): Promise<void> {
       | undefined;
     if (s?.detonation === detonationId) saved.set(s.actorUuid, s.success);
   }
+  // A Grunt that saves takes no damage at all (core p.327)
+  const grunt = (t: DetonationData["targets"][number]) =>
+    isGrunt((fromUuidSync(t.tokenUuid) as TokenDocument | null)?.actor as LancerActor | null);
   const caught = data.targets
-    .filter(t => !(effect.onSave === "none" && saved.get(t.actorUuid)))
+    .filter(t => !(saved.get(t.actorUuid) && (effect.onSave === "none" || grunt(t))))
     .map(t => ({ t, token: (fromUuidSync(t.tokenUuid) as TokenDocument | null)?.object as Token | null }))
     .filter((x): x is { t: DetonationData["targets"][number]; token: Token } => !!x.token);
   const half = caught.filter(x => effect.onSave === "half" && saved.get(x.t.actorUuid)).map(x => x.token.document.uuid!);

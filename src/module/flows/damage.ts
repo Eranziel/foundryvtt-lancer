@@ -786,7 +786,14 @@ export async function applyDamage(event: JQuery.ClickEvent) {
   // Apply the damage to the target
   await actor.damageCalc(
     new AppliedDamage(targetDamage.damage.map(d => new Damage({ type: d.type, val: d.amount.toString() }))),
-    { multiple, addBurn, ap: targetDamage.ap, paracausal: targetDamage.paracausal }
+    {
+      multiple,
+      addBurn,
+      ap: targetDamage.ap,
+      paracausal: targetDamage.paracausal,
+      // Who dealt it: a Grunt's own heat doesn't destroy it
+      source: (ChatMessage.getSpeakerActor(chatMessage.speaker) as LancerActor | null)?.uuid ?? null,
+    }
   );
 }
 

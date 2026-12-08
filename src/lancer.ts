@@ -97,6 +97,7 @@ import {
   requestMineAction,
   type SaveStat,
 } from "./module/flows/mines";
+import { beginEffectSave, requestApplyCondition } from "./module/flows/effect-actions";
 import { fromLid, fromLidMany, fromLidSync } from "./module/helpers/from-lid";
 import { addEnrichers } from "./module/helpers/text-enrichers";
 import { LancerNPCClassSheet } from "./module/item/npc-class-sheet";
@@ -636,6 +637,14 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
           beginMineSave(actor, (checkType ?? "agi") as SaveStat, Number(saveTarget) || 10, mine ?? "", detonation ?? "");
           break;
         }
+        case "effectSave": {
+          const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on save button.");
+          beginEffectSave(element, actor);
+          break;
+        }
+        case "applyCondition":
+          requestApplyCondition(element);
+          break;
         case "mineDamage":
           beginMineDamage(element.dataset.detonation ?? "");
           break;

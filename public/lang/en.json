@@ -615,6 +615,13 @@
       "outOfRange": "{name} is out of range ({distance} spaces, reach {reach}).",
       "noSight": "{name} is out of line of sight."
     },
+    "effectActions": {
+      "title": "Effects",
+      "apply": "Apply {names}",
+      "untilNextTurn": "{names} until the end of their next turn",
+      "gruntSaved": "A Grunt that saves takes no damage.",
+      "gruntHeat": "{name} is a Grunt: heat from another source destroys it."
+    },
     "mines": {
       "behavior": {
         "FIELDS": {

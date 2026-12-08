@@ -36,7 +36,14 @@ export namespace LancerFlowState {
     // A structure/overheat outcome this check resolves, applied once it is rolled
     outcome?: CheckOutcomeId;
     // A save against a target number (a mine's), rather than a check against 10
-    save?: { target: number; mine?: string; detonation?: string; success?: boolean };
+    save?: {
+      target: number;
+      mine?: string;
+      detonation?: string;
+      success?: boolean;
+      // What failing it inflicts (a save from an attack's or system's card)
+      fail?: { statuses: string[]; untilNextTurnEnd: boolean };
+    };
   }
 
   export interface SaveRollData extends Omit<StatRollData, "type"> {
