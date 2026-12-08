@@ -32,6 +32,11 @@ import type {
 } from "./module/settings";
 import type { TerrainHeightToolsAPI } from "./types/terrain-height-tools";
 
+declare global {
+  /** V14 global update operator that deletes a key, replacing the legacy `-=key` syntax. */
+  const _del: unknown;
+}
+
 interface LancerInitiativeConfig<T extends string = string> {
   /**
    * Filepath to the handlebars template for LancerCombatTracker. Can be
