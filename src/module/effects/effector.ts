@@ -54,7 +54,7 @@ export class EffectHelper {
     if (curr) {
       await this.actor.update(
         {
-          "system.-=inherited_effects": null,
+          "system.inherited_effects": _del,
         },
         {
           render: curr.visible,
