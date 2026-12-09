@@ -163,11 +163,51 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     }
     container.addChild(area);
   }
-  const placed: Point[] = [];
   // Mines go in a free space, and not next to another mine
   const mine = isMine(dep);
-  const problem = (p: Point): string | null =>
+  const problem = (p: Point, placed: Point[]): string | null =>
     !inRange(p) ? "outOfRange" : mine ? minePlacementProblem(doc, p, scene, placed) : null;
+
+  ui.notifications?.info(game.i18n.format("lancer.deploy.placeHint", { name: dep.name ?? "", count: String(count) }));
+  if (range !== null) {
+    ui.notifications?.info(game.i18n.format("lancer.deploy.rangeHint", { range: String(range) }));
+  }
+  return placeGhosts({
+    doc,
+    texture,
+    container,
+    count,
+    problem,
+    warn: why => {
+      const key = why === "outOfRange" ? "lancer.deploy.outOfRange" : why;
+      ui.notifications?.warn(game.i18n.format(key, { range: String(range) }));
+    },
+  });
+}
+
+/**
+ * The placement loop: a ghost of the token follows the cursor, snapped to the grid, and each left
+ * click places one, unless `problem` objects (Shift-click places anyway). Right click or Escape
+ * cancels. Resolves with the top-left positions picked, or null if cancelled before all were placed.
+ * Destroys `container`, which the ghosts are drawn in, when done.
+ */
+export function placeGhosts(opts: {
+  doc: any;
+  texture: any;
+  container: PIXI.Container;
+  count: number;
+  /** Why a top-left position is not allowed (a localization key or message), or null if it is */
+  problem: (p: Point, placed: Point[]) => string | null;
+  warn: (why: string) => void;
+  /** Whether Shift-click places despite a problem (default true) */
+  allowOverride?: boolean;
+}): Promise<Point[] | null> {
+  const { doc, texture, container, count, problem, warn } = opts;
+  const override = (e: PointerEvent) => opts.allowOverride !== false && e.shiftKey;
+  const grid = canvas.scene!.grid;
+  const width = doc.width * grid.sizeX;
+  const height = doc.height * grid.sizeY;
+  const placed: Point[] = [];
   const ghost = (): PIXI.Sprite => {
     const sprite = new PIXI.Sprite(texture as any);
     sprite.width = width;
@@ -185,10 +225,6 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     return { x, y };
   };
 
-  ui.notifications?.info(game.i18n.format("lancer.deploy.placeHint", { name: dep.name ?? "", count: String(count) }));
-  if (range !== null) {
-    ui.notifications?.info(game.i18n.format("lancer.deploy.rangeHint", { range: String(range) }));
-  }
   return new Promise(resolve => {
     const finish = (result: Point[] | null) => {
       view.removeEventListener("pointermove", onMove);
@@ -201,7 +237,7 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
     const onMove = (e: PointerEvent) => {
       const point = snap(e);
       cursor.position.set(point.x, point.y);
-      cursor.tint = !problem(point) || e.shiftKey ? 0xffffff : 0xff5555;
+      cursor.tint = !problem(point, placed) || override(e) ? 0xffffff : 0xff5555;
     };
     const onDown = (e: PointerEvent) => {
       // Keep the canvas from also treating the click as a selection or drag
@@ -211,12 +247,8 @@ export async function pickDeployPositions(dep: LancerDEPLOYABLE, count = 1): Pro
       if (e.button !== 0) return;
       const point = snap(e);
       cursor.position.set(point.x, point.y);
-      const why = e.shiftKey ? null : problem(point);
-      if (why) {
-        const key = why === "outOfRange" ? "lancer.deploy.outOfRange" : why;
-        ui.notifications?.warn(game.i18n.format(key, { range: String(range) }));
-        return;
-      }
+      const why = override(e) ? null : problem(point, placed);
+      if (why) return warn(why);
       cursor.tint = 0xffffff;
       placed.push(point);
       if (placed.length >= count) return finish(placed);

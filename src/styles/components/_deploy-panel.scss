@@ -1,0 +1,54 @@
+@layer lancer.components {
+  #lancer-deploy-panel {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    max-width: calc(100vw - 32px);
+    flex-wrap: wrap;
+    justify-content: center;
+    background: var(--primary-color, #991e2a);
+    color: var(--light-text, #fff);
+    border: 1px solid rgba(0, 0, 0, 0.5);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    pointer-events: all;
+
+    header {
+      font-family: var(--header-font-family, inherit);
+      font-size: 1.1em;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    button {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      width: auto;
+      height: 32px;
+      padding: 2px 10px 2px 2px;
+      margin: 0;
+      white-space: nowrap;
+      background: rgba(0, 0, 0, 0.35);
+      color: inherit;
+      border: 1px solid rgba(255, 255, 255, 0.4);
+
+      &:hover:not(:disabled) {
+        background: rgba(0, 0, 0, 0.55);
+      }
+
+      img {
+        width: 26px;
+        height: 26px;
+        border: none;
+        object-fit: contain;
+      }
+    }
+  }
+}

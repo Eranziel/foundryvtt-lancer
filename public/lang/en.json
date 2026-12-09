@@ -28,6 +28,7 @@
     },
     "RegionBehavior": {
       "cover": "Lancer Cover",
+      "deployment": "Lancer Deployment Zone",
       "mine": "Lancer Mine"
     }
   },
@@ -613,7 +614,15 @@
       "noGM": "A GM needs to be online to place deployables.",
       "noCharges": "{name} has no charges left.",
       "outOfRange": "Outside deploy range ({range}). Shift-click to place it anyway.",
-      "rangeHint": "It can be placed within {range} spaces (shaded). Shift-click to place outside."
+      "rangeHint": "It can be placed within {range} spaces (shaded). Shift-click to place outside.",
+      "mech": {
+        "panelTitle": "Deployment",
+        "button": "Deploy {name}",
+        "hint": "Click inside a deployment zone to place {name}. Right-click or Escape cancels.",
+        "outsideZone": "{name} has to stand entirely inside a deployment zone.",
+        "occupied": "Someone is already standing there.",
+        "closed": "Deployment is over: combat has started."
+      }
     },
     "rangeCheck": {
       "outOfRange": "{name} is out of range ({distance} spaces, reach {reach}).",
@@ -629,7 +638,10 @@
     "mines": {
       "behavior": {
         "FIELDS": {
-          "note": { "label": "Note", "hint": "This area is a planted mine's trigger: it is placed and removed with the mine." }
+          "note": {
+            "label": "Note",
+            "hint": "This area is a planted mine's trigger: it is placed and removed with the mine."
+          }
         }
       },
       "triggerArea": "{name} trigger",
@@ -669,6 +681,16 @@
         "bouncing": "Characters in the Burst 1 that fail a SYSTEMS save take 2d6 Explosive damage and land at once (a fall without damage), and can't fly until the end of their next turn. On a success, half damage.",
         "havok": "Characters in the Line 5 toward whoever set it off take 4 Burn on a failed AGILITY save, 2 Burn on a success.",
         "grounding": "The targeted character within Range 5 of the mine must pass a HULL save or be pulled as far as possible toward the mine and knocked Prone. Flying characters that fail are also forced to land (a fall without damage)."
+      }
+    },
+    "deployment": {
+      "behavior": {
+        "FIELDS": {
+          "hideInCombat": {
+            "label": "Hide once combat starts",
+            "hint": "Players see this zone until combat starts on the scene. Then it follows the region's own visibility again. Untick to keep showing it to players during combat."
+          }
+        }
       }
     },
     "cover": {

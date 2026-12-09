@@ -91,6 +91,8 @@ import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/ta
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
 import { registerCoverHover } from "./module/canvas/cover-hover";
+import { registerDeploymentBehavior } from "./module/canvas/deployment";
+import { registerDeployPanel } from "./module/canvas/deploy-panel";
 import {
   beginMineDamage,
   beginMineSave,
@@ -169,6 +171,8 @@ Hooks.once("init", () => {
 
   registerCoverBehavior();
   registerCoverHover();
+  registerDeploymentBehavior();
+  registerDeployPanel();
   registerMineBehavior();
   registerMineHooks();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
