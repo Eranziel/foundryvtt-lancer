@@ -24,6 +24,7 @@ import { LancerMechSheet } from "./module/actor/mech-sheet";
 import { LancerNPCSheet } from "./module/actor/npc-sheet";
 import { LancerPilotSheet } from "./module/actor/pilot-sheet";
 import { WeaponRangeTemplate } from "./module/canvas/weapon-range-template";
+import { createLancerRuler, createLancerTokenRuler } from "./module/canvas/rulers";
 import { LancerFrameSheet } from "./module/item/frame-sheet";
 import { LancerItemSheet } from "./module/item/item-sheet";
 import { LancerLicenseSheet } from "./module/item/license-sheet";
@@ -279,6 +280,9 @@ Hooks.once("init", () => {
   registerLancerChangeTypes();
   CONFIG.Token.documentClass = LancerTokenDocument;
   CONFIG.Token.objectClass = LancerToken;
+  // Measure in grid spaces and colour token drags by Speed / Boost range
+  (CONFIG.Token as any).rulerClass = createLancerTokenRuler();
+  (CONFIG.Canvas as any).rulerClass = createLancerRuler();
   // @ts-expect-error ???
   CONFIG.Token.movement.TerrainData = LancerTerrain;
   CONFIG.Token.movement.actions = foundry.utils.mergeObject(CONFIG.Token.movement.actions, {
@@ -636,7 +640,13 @@ Hooks.on("renderChatMessageHTML", async (cm, el, data) => {
         case "mineSave": {
           const actor = LancerActor.fromUuidSync(actorId ?? "", "Invalid actor ID on mine save button.");
           const { checkType, saveTarget, mine, detonation } = element.dataset;
-          beginMineSave(actor, (checkType ?? "agi") as SaveStat, Number(saveTarget) || 10, mine ?? "", detonation ?? "");
+          beginMineSave(
+            actor,
+            (checkType ?? "agi") as SaveStat,
+            Number(saveTarget) || 10,
+            mine ?? "",
+            detonation ?? ""
+          );
           break;
         }
         case "effectSave": {
