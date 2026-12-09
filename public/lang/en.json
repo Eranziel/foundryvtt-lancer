@@ -253,6 +253,10 @@
       },
       "remaining": "{total} / {max} REMAINING"
     },
+    "coverHover": {
+      "name": "Show Cover on Hover",
+      "hint": "Pointing at a cover region outlines it and labels it: H1, H2, ... for hard cover of that Size, S for soft cover. This setting is separate for each client."
+    },
     "floatingDamageNumbers": {
       "name": "Floating Damage Numbers",
       "hint": "Enable floating damage numbers for changes to stats, including applying damage rolls. This setting is separate for each client."

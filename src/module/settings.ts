@@ -54,6 +54,15 @@ export const registerSettings = function () {
     default: false,
   });
 
+  game.settings.register(game.system.id, LANCER.setting_cover_hover, {
+    name: "lancer.coverHover.name",
+    hint: "lancer.coverHover.hint",
+    scope: "client",
+    config: true,
+    type: Boolean,
+    default: true,
+  });
+
   game.settings.register(game.system.id, LANCER.setting_simple_fonts, {
     name: "lancer.simpleFonts.name",
     hint: "lancer.simpleFonts.hint",

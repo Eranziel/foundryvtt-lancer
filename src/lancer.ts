@@ -89,6 +89,7 @@ import { beginDismembermentDamageFlow } from "./module/flows/structure";
 import { isCheckOutcomeId, registerTableConditionHooks } from "./module/flows/table-conditions";
 import { beginMeltdownDamageFlow } from "./module/flows/meltdown";
 import { registerCoverBehavior } from "./module/canvas/cover";
+import { registerCoverHover } from "./module/canvas/cover-hover";
 import {
   beginMineDamage,
   beginMineSave,
@@ -166,6 +167,7 @@ Hooks.once("init", () => {
   CONFIG.Item.dataModels[EntryType.NPC_FEATURE] = NpcFeatureModel;
 
   registerCoverBehavior();
+  registerCoverHover();
   registerMineBehavior();
   registerMineHooks();
   CONFIG.Actor.dataModels[EntryType.MECH] = MechModel;
